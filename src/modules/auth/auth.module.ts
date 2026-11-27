@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
@@ -8,10 +9,10 @@ import { AuthService } from './services/auth.service';
 import { AuthController } from './controllers/auth.controller';
 import { JwtStrategy } from '../../common/strategies/jwt.strategy';
 
-function resolveJwtSecret(): string {
-  const secret = process.env.JWT_SECRET?.trim();
+function resolveJwtSecret(configService: ConfigService): string {
+  const secret = (configService.get<string>('JWT_SECRET') ?? process.env.JWT_SECRET)?.trim();
   if (secret && secret.length >= 24) return secret;
-  if (process.env.NODE_ENV === 'production') {
+  if ((configService.get<string>('NODE_ENV') ?? process.env.NODE_ENV) === 'production') {
     throw new Error('JWT_SECRET debe estar configurado con al menos 24 caracteres en producción');
   }
   return secret || 'weave_dev_only_jwt_secret_key_2026';
@@ -23,11 +24,18 @@ function resolveJwtSecret(): string {
  */
 @Module({
   imports: [
+    ConfigModule,
     MongooseModule.forFeature([{ name: User.name, schema: UserSchema }]),
     PassportModule.register({ defaultStrategy: 'jwt' }),
-    JwtModule.register({
-      secret: resolveJwtSecret(),
-      signOptions: { expiresIn: '7d' },
+    JwtModule.registerAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        secret: resolveJwtSecret(configService),
+        signOptions: {
+          expiresIn: (configService.get<string>('JWT_EXPIRES_IN') || '7d') as any,
+        },
+      }),
     }),
   ],
   controllers: [AuthController],

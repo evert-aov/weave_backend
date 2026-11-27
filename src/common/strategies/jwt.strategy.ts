@@ -1,12 +1,13 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { UsersRepository } from '../../modules/auth/repositories/users.repository';
 
-function resolveJwtSecret(): string {
-  const secret = process.env.JWT_SECRET?.trim();
+function resolveJwtSecret(configService: ConfigService): string {
+  const secret = (configService.get<string>('JWT_SECRET') ?? process.env.JWT_SECRET)?.trim();
   if (secret && secret.length >= 24) return secret;
-  if (process.env.NODE_ENV === 'production') {
+  if ((configService.get<string>('NODE_ENV') ?? process.env.NODE_ENV) === 'production') {
     throw new Error('JWT_SECRET debe estar configurado con al menos 24 caracteres en producción');
   }
   return secret || 'weave_dev_only_jwt_secret_key_2026';
@@ -17,11 +18,14 @@ function resolveJwtSecret(): string {
  */
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor(private readonly usersRepository: UsersRepository) {
+  constructor(
+    private readonly usersRepository: UsersRepository,
+    configService: ConfigService,
+  ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: resolveJwtSecret(),
+      secretOrKey: resolveJwtSecret(configService),
     });
   }
 
