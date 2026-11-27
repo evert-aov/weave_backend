@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import * as crypto from 'crypto';
 import * as path from 'path';
 import * as fs from 'fs';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
@@ -236,8 +237,8 @@ export class AssetsService {
       buffer = sanitizeSvg(buffer);
     }
 
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    const filename = `img-${uniqueSuffix}${ext}`;
+    const hash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 16);
+    const filename = `img-${hash}${ext}`;
     const target = this.buildAssetTarget(filename, noteId);
 
     try {
