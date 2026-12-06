@@ -16,7 +16,7 @@ export class CreateBlockDto {
   @IsNotEmpty()
   id: string;
 
-  @IsIn(['text', 'canvas', 'latex', 'image', 'sheet', 'code', 'mermaid', 'file'])
+  @IsIn(['text', 'canvas', 'latex', 'image', 'sheet', 'code', 'mermaid', 'file', 'live-embed'])
   type: BlockType;
 
   @IsNumber()

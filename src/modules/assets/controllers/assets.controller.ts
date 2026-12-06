@@ -46,12 +46,7 @@ export class AssetsController {
       fileFilter: (req, file, cb) => {
         const allowedExts = /\.(jpg|jpeg|png|gif|webp|svg|pdf|doc|docx|xls|xlsx|ppt|pptx)$/i;
         const ext = path.extname(file.originalname);
-        if (
-          !file.mimetype.match(
-            /^(image\/(jpeg|png|gif|webp|svg\+xml)|application\/(pdf|msword|vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|spreadsheetml\.sheet|presentationml\.presentation)|vnd\.ms-excel|vnd\.ms-powerpoint))$/i,
-          ) &&
-          !allowedExts.test(ext)
-        ) {
+        if (!allowedExts.test(ext)) {
           return cb(
             new BadRequestException(
               'Unsupported file type. Only JPG, PNG, WEBP, GIF, SVG, PDF, Word (.doc, .docx), Excel (.xls, .xlsx), and PowerPoint (.ppt, .pptx) are allowed.',

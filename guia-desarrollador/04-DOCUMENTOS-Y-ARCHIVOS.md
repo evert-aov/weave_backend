@@ -10,17 +10,15 @@
 | `SpecializedDocumentsService` | Datos iniciales, conversión y ciclo de vida por tipo. |
 | `DocumentStorageService` | Lectura/escritura/borrado físico mediante `fs.promises`. |
 
-Los archivos se ubican en `uploads/documents/`, calculado respecto al directorio de ejecución:
+Los archivos privados se guardan bajo `DOCUMENT_STORAGE_DIR`. La lectura de documentos especializados también admite el formato plano anterior.
 
-| Tipo | Formato físico |
+| Tipo | Ruta relativa al directorio de documentos |
 | --- | --- |
-| `sheet` | `<noteId>_sheet.json`: JSON compacto o contenedor comprimido versionado |
-| `doc`, `canvas` | `<noteId>_<docType>.json` |
-| `slide` | `<noteId>.pptx` binario |
+| Bloques y LaTeX | `<noteId>/<tipo>-<versión>.json` |
+| Word, sheet y canvas | `<noteId>/<docType>.json` |
+| Presentación | `<noteId>/presentation.pptx` |
 
-Las rutas públicas correspondientes se guardan en `docUrl`. MongoDB mantiene la nota y los
-bloques; para documentos especializados, el servicio conserva `docData` fuera de la base y
-lo incorpora al responder lecturas completas.
+PostgreSQL conserva los metadatos y las referencias físicas. La API comprueba el propietario antes de hidratar el contenido.
 
 ## Flujo de guardado
 
@@ -137,4 +135,4 @@ Cuando estas variables están presentes:
 3. `UploadsFallbackController` redirige automáticamente (HTTP 302) peticiones de `/uploads/*` ausentes en disco local hacia la URL pública de R2.
 4. El script `scripts/migrate-uploads-to-r2.mjs` permite sincronizar o migrar todo el directorio local `uploads/` al bucket de R2.
 
-Respaldar MongoDB y `uploads/` (o el bucket de R2) juntos. La base sin archivos no basta para recuperar documentos especializados.
+Respaldar PostgreSQL, `DOCUMENT_STORAGE_DIR`, los activos de `uploads/` y R2 juntos. La base sin archivos no basta para recuperar documentos especializados.

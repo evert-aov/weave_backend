@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
+import { AuthSessionsService } from './auth-sessions.service';
 import { AuthService } from './auth.service';
 import { UsersRepository } from '../repositories/users.repository';
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
@@ -24,6 +25,9 @@ describe('AuthService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
+        { provide: AuthSessionsService, useValue: { create: jest.fn().mockResolvedValue({
+          sid: 'session', refreshToken: 'refresh', expiresAt: new Date(),
+        }) } },
         { provide: UsersRepository, useValue: usersRepository },
         { provide: JwtService, useValue: jwtService },
       ],

@@ -1,7 +1,8 @@
 """Container-only compiler. No host mounts, shell commands or network access."""
 import base64
+import gzip
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess
@@ -9,7 +10,11 @@ import sys
 import time
 
 SOURCE_LIMIT = 1_200_000
+BUNDLE_LIMIT = 14 * 1024 * 1024
+MAX_BUNDLE_FILES = 32
+MAX_ASSETS_DECODED_BYTES = 12 * 1024 * 1024
 LOG_LIMIT = 16_000
+_SAFE_REL_PATH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_./-]*$")
 LUA_PACKAGES = {"luacode", "luatexbase", "luatexja", "luatexja-fontspec", "luabidi", "luaotfload"}
 FONT_CACHE_SEED = Path("/opt/latex-font-cache")
 UNICODE_PACKAGES = {"fontspec", "unicode-math", "polyglossia", "xltxtra", "xunicode"}
@@ -79,22 +84,112 @@ def prepare_lua_cache():
 
 
 
-def engine_arguments(engine):
+def engine_arguments(engine, enable_synctex=False):
     # LuaHBTeX does not support the Web2C first-line switch used by pdfTeX/XeTeX.
     args = [engine, "-no-shell-escape"]
     if engine == "lualatex":
         args.append("-fmt=lualatex")
     else:
         args.append("-no-parse-first-line")
+    if enable_synctex:
+        args.append("-synctex=1")
     return args + ["-interaction=nonstopmode", "-halt-on-error", "-file-line-error", "main.tex"]
 
-def run_pass(engine, deadline):
+
+def validate_bundle_path(raw_path):
+    if not isinstance(raw_path, str):
+        raise ValueError("Invalid file path")
+    rel = raw_path.strip().replace("\\", "/")
+    if (
+        not rel
+        or rel.startswith("/")
+        or ".." in rel.split("/")
+        or rel == "main.tex"
+        or len(rel) > 160
+        or not _SAFE_REL_PATH_RE.match(rel)
+    ):
+        raise ValueError(f"Unsafe bundle path: {rel}")
+    return PurePosixPath(rel)
+
+
+def extract_synctex(synctex_path=Path("main.synctex.gz")):
+    """Extrae un mapa compacto línea<->página de main.tex desde SyncTeX."""
+    if not synctex_path.exists():
+        return None
+    try:
+        raw = gzip.decompress(synctex_path.read_bytes()).decode("utf-8", errors="replace")
+    except OSError:
+        return None
+
+    main_ids = set()
+    for match in re.finditer(r"^Input:(\d+):(.+)$", raw, flags=re.M):
+        input_id, file_path = match.group(1), match.group(2).strip()
+        if file_path.endswith("main.tex") or Path(file_path).name == "main.tex":
+            main_ids.add(input_id)
+    if not main_ids:
+        main_ids.add("1")
+
+    line_to_page = {}
+    page_to_line = {}
+    current_page = 0
+
+    for line in raw.splitlines():
+        if line.startswith("{"):
+            try:
+                current_page = int(line[1:])
+            except ValueError:
+                pass
+            continue
+        if current_page <= 0 or not line:
+            continue
+        if line[0] in ("h", "v", "x", "k", "g", "$", "["):
+            m = re.match(r"^[hvxkg$\[](\d+),(\d+):", line)
+            if not m:
+                continue
+            inp_id, ln = m.group(1), int(m.group(2))
+            if inp_id in main_ids and ln > 0:
+                if len(line_to_page) < 2000:
+                    line_to_page.setdefault(str(ln), current_page)
+                page_to_line.setdefault(str(current_page), ln)
+
+    if not line_to_page and not page_to_line:
+        return None
+    return {"lineToPage": line_to_page, "pageToLine": page_to_line}
+
+
+def run_bibliography(deadline):
+    """Ejecuta biber o bibtex si el proyecto generó referencias pendientes."""
+    remaining = deadline - time.monotonic()
+    if remaining <= 2:
+        return None
+    tool = None
+    if Path("main.bcf").exists() and shutil.which("biber"):
+        tool = "biber"
+    elif Path("main.aux").exists():
+        aux_text = Path("main.aux").read_text(encoding="utf-8", errors="ignore")
+        if ("\\bibdata" in aux_text or "\\citation" in aux_text) and shutil.which("bibtex"):
+            tool = "bibtex"
+    if not tool:
+        return None
+
+    res = subprocess.run(
+        [tool, "main"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        timeout=min(10, remaining),
+        check=False,
+    )
+    return tool if res.returncode == 0 else None
+
+
+def run_pass(engine, deadline, enable_synctex=False):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise subprocess.TimeoutExpired(engine, 20)
     with Path("console.log").open("wb") as output:
         result = subprocess.run(
-            engine_arguments(engine),
+            engine_arguments(engine, enable_synctex=enable_synctex),
             stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
             timeout=min(10, remaining), check=False,
         )
@@ -104,28 +199,75 @@ def run_pass(engine, deadline):
     return result.returncode, log
 
 
-def compile_source(source):
-    if len(source) > SOURCE_LIMIT:
-        return {"success": False, "log": "Fuente demasiado grande."}
+def parse_input_payload(raw_bytes):
+    if raw_bytes.lstrip().startswith(b'{"__weave_bundle"'):
+        data = json.loads(raw_bytes.decode("utf-8"))
+        source_text = data.get("source")
+        if not isinstance(source_text, str):
+            raise ValueError("Missing source")
+        source_bytes = source_text.encode("utf-8")
+        if len(source_bytes) > SOURCE_LIMIT:
+            raise ValueError("Source too large")
+        files = data.get("files") or []
+        if not isinstance(files, list) or len(files) > MAX_BUNDLE_FILES:
+            raise ValueError("Too many auxiliary files")
+        total_asset_bytes = 0
+        written = []
+        for item in files:
+            rel = validate_bundle_path(item.get("path"))
+            encoding = item.get("encoding", "utf8")
+            content = item.get("content", "")
+            if not isinstance(content, str):
+                raise ValueError("Invalid auxiliary content")
+            decoded = (
+                base64.b64decode(content, validate=True)
+                if encoding == "base64"
+                else content.encode("utf-8")
+            )
+            total_asset_bytes += len(decoded)
+            if total_asset_bytes > MAX_ASSETS_DECODED_BYTES:
+                raise ValueError("Auxiliary bundle too large")
+            written.append((rel, decoded))
+        for rel, decoded in written:
+            dest = Path("/work") / rel if Path("/work").exists() else Path(".") / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(decoded)
+        return source_bytes, bool(data.get("synctex", False))
+
+    if len(raw_bytes) > SOURCE_LIMIT:
+        raise ValueError("Source too large")
+    return raw_bytes, False
+
+
+def compile_source(raw_payload):
+    try:
+        source, enable_synctex = parse_input_payload(raw_payload)
+    except Exception as exc:
+        return {"success": False, "log": f"Entrada inválida: {exc}"}
+
     Path("main.tex").write_bytes(source)
     engine = select_engine(source.decode("utf-8", errors="replace"))
     deadline = time.monotonic() + 20  # Includes a possible engine fallback; Docker allows 25s.
     log = ""
     transitions = []
+    bib_tool = None
     lua_cache_ready = False
 
     def report(message):
         transition = f" (seleccionado tras detectar {'; '.join(transitions)})" if transitions else ""
-        header = f"[Weave] Motor: {engine}{transition}.\n" + compilation_hint(message)
+        bib_note = f" Bibliografía: {bib_tool}." if bib_tool else ""
+        header = f"[Weave] Motor: {engine}{transition}.{bib_note}\n" + compilation_hint(message)
         return header + message.encode("utf-8")[-(LOG_LIMIT - len(header.encode('utf-8'))):].decode("utf-8", errors="ignore")
 
     try:
         passes = 0
-        while passes < 2:  # Resolve labels, references and table of contents.
+        target_passes = 2
+        ran_bib = False
+        while passes < target_passes:  # Resolve labels, bibliography, references and table of contents.
             if engine == "lualatex" and not lua_cache_ready:
                 prepare_lua_cache()
                 lua_cache_ready = True
-            code, log = run_pass(engine, deadline)
+            code, log = run_pass(engine, deadline, enable_synctex=enable_synctex)
             if code:
                 next_engine = None
                 if engine != "lualatex" and needs_lua_engine(log):
@@ -137,11 +279,16 @@ def compile_source(source):
                 if next_engine:
                     engine = next_engine
                     passes = 0
-                    for name in ("main.aux", "main.toc", "main.out", "main.lof", "main.lot", "main.pdf"):
+                    for name in ("main.aux", "main.toc", "main.out", "main.lof", "main.lot", "main.pdf", "main.bcf", "main.bbl", "main.synctex.gz"):
                         Path(name).unlink(missing_ok=True)
                     continue
                 return {"success": False, "log": report(log)}
             passes += 1
+            if passes == 1 and not ran_bib:
+                ran_bib = True
+                bib_tool = run_bibliography(deadline)
+                if bib_tool:
+                    target_passes = 3
     except subprocess.TimeoutExpired:
         return {"success": False, "log": report("La compilación superó el tiempo permitido.\n" + log)}
     except FileNotFoundError:
@@ -150,11 +297,16 @@ def compile_source(source):
     pdf = Path("main.pdf")
     if not pdf.exists() or pdf.stat().st_size > 16 * 1024 * 1024:
         return {"success": False, "log": report("No se generó un PDF o supera 16 MiB.\n" + log)}
-    return {"success": True, "pdf": base64.b64encode(pdf.read_bytes()).decode("ascii"), "log": report(log)}
+    output = {"success": True, "pdf": base64.b64encode(pdf.read_bytes()).decode("ascii"), "log": report(log)}
+    if enable_synctex:
+        synctex = extract_synctex()
+        if synctex:
+            output["synctex"] = synctex
+    return output
 
 
 def compile_document():
-    return compile_source(sys.stdin.buffer.read(SOURCE_LIMIT + 1))
+    return compile_source(sys.stdin.buffer.read(BUNDLE_LIMIT + 1))
 
 
 def main():

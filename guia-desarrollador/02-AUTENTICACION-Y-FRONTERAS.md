@@ -10,14 +10,17 @@
 | --- | --- |
 | `POST /api/auth/register` | Público; crea usuario y devuelve token/perfil. |
 | `POST /api/auth/login` | Público; devuelve token/perfil, HTTP 200. |
+| `POST /api/auth/refresh` | Rota la cookie de sesión y devuelve access token y perfil. |
+| `POST /api/auth/logout` | Revoca la sesión, borra la cookie y devuelve HTTP 204. |
 | `GET /api/auth/me` | JWT; devuelve el perfil actual. |
 
-`AuthService` comprueba email, aplica bcrypt con salt de coste 10 y firma `{ sub, email }`.
-El perfil no devuelve el hash. El esquema de usuario elimina `password` de su representación
-JSON. La expiración configurada en `AuthModule` es `7d`.
+Los POST de sesión requieren JSON. La cookie HttpOnly, Secure y SameSite=Strict se limita a
+`/api/auth`. PostgreSQL guarda el hash del refresh token vigente por sesión y una fecha límite
+de siete días. Cada renovación sustituye el hash de forma atómica. La reutilización de un
+token rotado revoca la sesión completa.
 
-[JwtStrategy](../src/common/strategies/jwt.strategy.ts) extrae Bearer, comprueba firma y
-expiración y vuelve a buscar al usuario. Devuelve `id`, `email`, `name` y `role` para el request.
+El guard de Passport verifica la firma HS256, la audiencia de acceso, la expiración de
+15 minutos, la sesión activa y el usuario. Devuelve `id`, `email`, `name` y `role`.
 `@CurrentUser('id')` proporciona la identidad a los casos de uso.
 
 ## Propiedad
@@ -37,11 +40,8 @@ Los campos con decoradores sobreviven al filtrado. Los contratos de contenido fl
 (`docData`, contenido de bloques y algunos cuerpos específicos) no equivalen a una validación
 profunda de cada motor externo.
 
-El filtro CORS de [main.ts](../src/main.ts) acepta también orígenes no incluidos en la lista
-configurada. La lista actual no funciona como restricción efectiva de origen. Los archivos
-servidos por `ServeStaticModule` en `/uploads` son públicos, aunque la operación de subirlos
-requiera JWT. Tenerlo presente al definir un despliegue con documentos confidenciales.
+CORS usa los orígenes exactos de `ALLOWED_ORIGINS`. En desarrollo, el valor por defecto
+permite el frontend local en el puerto 5000. Swagger requiere `ENABLE_SWAGGER=true` en
+desarrollo y permanece deshabilitado en producción.
 
-Existe un secreto JWT de respaldo en código; configurar `JWT_SECRET` explícitamente en el
-entorno. El token interno de FastAPI debe ser independiente y nunca debe enviarse al navegador.
-No copiar credenciales reales a ejemplos, tests, registros o documentación.
+Configura `JWT_SECRET` antes de arrancar Nest. El secreto interno de FastAPI debe ser independiente.

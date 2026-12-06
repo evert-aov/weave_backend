@@ -1,7 +1,7 @@
 import { BadRequestException, HttpException } from '@nestjs/common';
 import { validate } from 'class-validator';
 import { CompileLatexDto } from './latex.dto';
-import { LatexRunner, LatexService, prepareLatex } from './latex.service';
+import { LatexRunner, LatexService, prepareLatex, prepareLatexPayload } from './latex.service';
 
 describe('LaTeX compilation boundary', () => {
   it('preserves full source and line numbers, adding the hr compatibility definition', () => {
@@ -49,5 +49,28 @@ describe('LaTeX compilation boundary', () => {
     runner.run.mockRejectedValueOnce(new Error('runner failed') as never);
     await expect(service.compile('one',{source:'x'})).rejects.toThrow('runner failed');
     const retry = service.compile('one',{source:'x'}); resolvers.at(-1)!({success:true,log:'ok',pdf:'data'}); await expect(retry).resolves.toMatchObject({success:true});
+  });
+
+  it('builds a safe multi-file bundle when auxiliary files or SyncTeX are requested', () => {
+    const plain = prepareLatexPayload({ source: '\\section*{Hola}', mode: 'fragment' });
+    expect(plain.startsWith('{')).toBe(false);
+
+    const bundled = prepareLatexPayload({
+      source: '\\documentclass{article}\\begin{document}Ref \\cite{k}\\end{document}',
+      mode: 'document',
+      enableSyncTex: true,
+      files: [{ path: 'references.bib', encoding: 'utf8', content: '@article{k,title={T}}' }],
+    });
+    const parsed = JSON.parse(bundled);
+    expect(parsed.__weave_bundle).toBe(1);
+    expect(parsed.synctex).toBe(true);
+    expect(parsed.files[0].path).toBe('references.bib');
+
+    expect(() =>
+      prepareLatexPayload({
+        source: '\\section*{Hola}',
+        files: [{ path: '../etc/passwd', encoding: 'utf8', content: 'x' }],
+      }),
+    ).toThrow(BadRequestException);
   });
 });

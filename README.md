@@ -1,6 +1,6 @@
 # Weave Backend 🚀
 
-> API REST escalable y robusta para la plataforma **Weave**, construida con **NestJS 12** y **MongoDB**.
+> API REST escalable y robusta para la plataforma **Weave**, construida con **NestJS 12** y **PostgreSQL con TypeORM**.
 
 Consultar la [guía del desarrollador](guia-desarrollador/README.md) para arquitectura,
 contratos, persistencia física, integración con FastAPI, pruebas y operación.
@@ -17,7 +17,7 @@ El backend de **Weave** proporciona todos los servicios centrales para la persis
 
 ```
 src/
-├── app.module.ts              # Módulo raíz y configuración global (Config, Mongoose, Static)
+├── app.module.ts              # Módulo raíz y configuración global (Config, TypeORM, Static)
 ├── main.ts                    # Bootstrap del servidor, CORS, ValidationPipes y carpeta uploads
 ├── common/                    # Pipes, interceptores, guards y decoradores compartidos
 │
@@ -25,13 +25,13 @@ src/
     ├── auth/                  # Autenticación, registro, login y validación de tokens JWT
     │   ├── controllers/       # AuthController (/api/auth)
     │   ├── services/          # AuthService
-    │   └── entities/          # User schema (Mongoose); JWT en common/strategies/
+    │   └── entities/          # Entidades de usuario y sesión; JWT en common/strategies/
     │
     ├── notes/                 # Gestión completa de notas y su estructura por bloques
     │   ├── controllers/       # NotesController (/api/notes)
     │   ├── services/          # Notas, bloques, documentos especializados y archivos
     │   ├── dto/               # CreateNoteDto, UpdateNoteDto y DTOs de bloques
-    │   └── entities/          # Note schema y Block sub-schemas (Mongoose)
+    │   └── entities/          # Entidad Note y contrato JSON de bloques
     │
     ├── spaces/                # Espacios de trabajo y categorización de notas
     │   ├── controllers/       # SpacesController (/api/spaces)
@@ -100,14 +100,19 @@ Crea un archivo `.env` o `.env.local` en la raíz de `backend/`:
 # Puerto del servidor (por defecto 5001)
 PORT=5001
 
-# Cadena de conexión de MongoDB
-MONGODB_URI=mongodb://127.0.0.1:27017/weave_db
+# PostgreSQL y archivos privados
+DB_HOST=localhost
+DB_PORT=5432
+DB_USER=weave
+DB_PASS=
+DB_NAME=weave_db
+DB_SYNCHRONIZE=true
+DB_LOGGING=false
+DOCUMENT_STORAGE_DIR=uploads/postgres/documents
 
 # Clave secreta para la firma de JSON Web Tokens
-JWT_SECRET=tu_clave_secreta_jwt_muy_segura
-
-# Tiempo de expiración del token
-JWT_EXPIRES_IN=7d
+# Genera el secreto con openssl rand -hex 32
+JWT_SECRET=
 
 # Puente interno de IA
 AI_SERVICE_URL=http://127.0.0.1:5002
@@ -115,10 +120,13 @@ AI_SERVICE_TOKEN=the_same_secret_configured_in_ia
 AI_SERVICE_TIMEOUT_MS=1260000
 ```
 
-La expiración del JWT está actualmente fijada en `7d` en el módulo; `JWT_EXPIRES_IN` no
-modifica ese valor. Los archivos se almacenan en `uploads/` desde el directorio de ejecución.
+El JWT de acceso dura 15 minutos. Registro e inicio de sesión crean una sesión de siete días.
+Envía un POST JSON con `{}` a `/api/auth/refresh` para rotar la cookie o a `/api/auth/logout` para revocarla.
+Sirve el frontend y `/api/auth` en el mismo origen HTTPS en producción. Los archivos se almacenan en `uploads/` desde el directorio de ejecución.
 
 ---
+
+La importación desde Atlas y la verificación de archivos se describen en la [guía de datos y repositorios](guia-desarrollador/01-DATOS-Y-REPOSITORIOS.md).
 
 ## 🚀 Instalación y Ejecución
 

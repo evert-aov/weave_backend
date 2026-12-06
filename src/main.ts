@@ -7,6 +7,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { AppModule } from './app.module';
 import { configureRequestBodies } from './common/http/request-body';
+import { buildCorsOptions, shouldEnableSwagger } from './common/security/cors.config';
 
 /**
  * Función principal de arranque del servidor Weave Backend.
@@ -29,34 +30,13 @@ async function bootstrap() {
     }),
   );
 
-  // Habilitar CORS estricto en producción y flexible solo en desarrollo
-  const isProd = process.env.NODE_ENV === 'production';
-  const allowedOrigins = process.env.ALLOWED_ORIGINS
-    ? process.env.ALLOWED_ORIGINS.split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean)
-    : ['http://localhost:5000', 'http://127.0.0.1:5000'];
-
-  if (isProd && !process.env.ALLOWED_ORIGINS) {
-    console.warn('[Security] ALLOWED_ORIGINS no está definido en producción; restringiendo a dominios *.vercel.app y *.up.railway.app.');
-  }
-
-  app.enableCors({
-    origin: (origin, callback) => {
-      if (!origin) return callback(null, true);
-      const normalized = origin.replace(/\/+$/, '');
-      if (allowedOrigins.includes(normalized) || allowedOrigins.includes('*')) {
-        return callback(null, true);
-      }
-      if (!isProd) {
-        return callback(null, true);
-      }
-      if (!process.env.ALLOWED_ORIGINS && /^https:\/\/[a-z0-9-]+\.(?:vercel\.app|up\.railway\.app)$/i.test(normalized)) {
-        return callback(null, true);
-      }
-      return callback(null, false);
-    },
-    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-    credentials: true,
-  });
+  // Habilitar CORS con allowlist explícita tanto en desarrollo como en producción (APPSEC-01)
+  app.enableCors(
+    buildCorsOptions({
+      nodeEnv: process.env.NODE_ENV,
+      allowedOriginsEnv: process.env.ALLOWED_ORIGINS,
+    }),
+  );
 
   // CORS runs before parsing so clients can read a structured 413 response.
   configureRequestBodies(app);
@@ -70,26 +50,34 @@ async function bootstrap() {
     }),
   );
 
-  // Documentación OpenAPI / Swagger en /api/docs
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('Weave API')
-    .setDescription('API REST de Weave (Notas, Documentos Word/Excel/LaTeX, Espacios, Activos e IA)')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
-  const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('api/docs', app, swaggerDocument, {
-    jsonDocumentUrl: 'api/docs-json',
-    swaggerOptions: { persistAuthorization: true },
-  });
+  // Documentación OpenAPI / Swagger deshabilitada por defecto y bloqueada en producción (APPSEC-02)
+  const swaggerEnabled = shouldEnableSwagger(
+    process.env.NODE_ENV,
+    process.env.ENABLE_SWAGGER,
+  );
+  if (swaggerEnabled) {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('Weave API')
+      .setDescription('API REST de Weave (Notas, Documentos Word/Excel/LaTeX, Espacios, Activos e IA)')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
+    const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('api/docs', app, swaggerDocument, {
+      jsonDocumentUrl: 'api/docs-json',
+      swaggerOptions: { persistAuthorization: false },
+    });
+  }
 
   const port = process.env.PORT || 5001;
-  await app.listen(port, '0.0.0.0');
+  await app.listen(port, '127.0.0.1');
   const publicUrl = process.env.RAILWAY_PUBLIC_DOMAIN
     ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`
     : `http://localhost:${port}`;
-  console.log(`🚀 Weave Backend running at ${publicUrl} (listening on 0.0.0.0:${port})`);
-  console.log(`📚 Swagger UI available at ${publicUrl}/api/docs`);
+  console.log(`🚀 Weave Backend running at ${publicUrl} (listening on 127.0.0.1:${port})`);
+  if (swaggerEnabled) {
+    console.log(`📚 Swagger UI available at ${publicUrl}/api/docs`);
+  }
 }
 
 void bootstrap();

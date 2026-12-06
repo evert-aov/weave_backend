@@ -5,7 +5,7 @@
 | Ruta desde `backend/` | Responsabilidad |
 | --- | --- |
 | `src/main.ts` | Arranque HTTP, body parsers, CORS y validación. |
-| `src/app.module.ts` | Composición de módulos, configuración, Mongo y estáticos. |
+| `src/app.module.ts` | Composición de módulos, configuración, PostgreSQL y estáticos. |
 | `src/common/decorators/` | Acceso a identidad de la petición. |
 | `src/common/guards/`, `strategies/` | Guard JWT y validación de sesión. |
 | `src/modules/auth/` | DTOs, usuario, repositorio, autenticación y perfil. |
@@ -14,7 +14,7 @@
 | `src/modules/notes/services/note-blocks.service.ts` | Reglas de bloques. |
 | `src/modules/notes/services/specialized-documents.service.ts` | Adaptación por formato. |
 | `src/modules/notes/services/document-storage.service.ts` | Disco local y formatos físicos. |
-| `src/modules/notes/repositories/`, `entities/` | Consultas Mongo y esquema de notas/bloques. |
+| `src/modules/notes/repositories/`, `entities/` | Consultas PostgreSQL y esquema de notas/bloques. |
 | `src/modules/spaces/` | Árbol, rutas, movimiento y persistencia de directorios. |
 | `src/modules/assets/` | Subida y metadatos de archivos. |
 | `src/modules/ai/` | Puente JWT/HTTP a FastAPI. |
@@ -29,7 +29,7 @@ flowchart TD
   Actor --> Controller[Controlador del recurso]
   Controller --> UseCase[Servicio del módulo]
   UseCase --> Repo[Repositorio con filtro de usuario]
-  Repo --> Mongo[(MongoDB)]
+  Repo --> PostgreSQL[(PostgreSQL)]
   UseCase --> Specialized[Servicio especializado]
   Specialized --> Storage[DocumentStorageService]
   Storage --> Disk[(uploads/documents)]

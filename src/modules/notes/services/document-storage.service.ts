@@ -1,4 +1,5 @@
 import { encodeSheetDocument, decodeSheetDocument } from './sheet-storage-codec';
+import { documentsDirectory } from './note-content-files';
 import { writeDocumentAtomically } from './atomic-document-file';
 import { Injectable, Logger } from '@nestjs/common';
 import * as crypto from 'crypto';
@@ -84,7 +85,7 @@ function hasValidImageMagicBytes(mime: string, buf: Buffer): boolean {
 @Injectable()
 export class DocumentStorageService implements IDocumentStorageService {
   private readonly logger = new Logger(DocumentStorageService.name);
-  private readonly documentsDir = path.resolve(process.cwd(), 'uploads', 'documents');
+  private readonly documentsDir = documentsDirectory();
   private readonly s3Client: S3Client | null = null;
   private readonly pendingWrites = new Map<string, Promise<string>>();
   private readonly bucketName = process.env.R2_BUCKET_NAME || '';
@@ -140,7 +141,8 @@ export class DocumentStorageService implements IDocumentStorageService {
   }
 
   private getDocAssetsDir(noteId: string): string {
-    return path.join(this.getDocDir(noteId), 'assets');
+    const root = process.env.DOCUMENT_STORAGE_DIR ? path.resolve('uploads/documents') : this.documentsDir;
+    return path.join(root, this.assertSafeId(noteId), 'assets');
   }
 
   private getDocFilePath(noteId: string, docType: string): string {

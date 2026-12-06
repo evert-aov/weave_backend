@@ -71,8 +71,43 @@ export class SpecializedDocumentsService {
       };
     } else if (docType === 'slide') {
       return {
-        format: 'pptx',
-        base64: '',
+        format: 'weave-slides',
+        version: 1,
+        theme: 'modern',
+        slides: [
+          {
+            id: 'slide-1',
+            background: '#ffffff',
+            elements: [
+              {
+                id: 'el-1',
+                kind: 'text',
+                x: 80,
+                y: 150,
+                width: 800,
+                height: 90,
+                text: title || 'Nueva Presentación',
+                fontSize: 40,
+                bold: true,
+                color: '#0f172a',
+                align: 'center',
+              },
+              {
+                id: 'el-2',
+                kind: 'text',
+                x: 140,
+                y: 260,
+                width: 680,
+                height: 60,
+                text: 'Haz doble clic para editar el subtítulo',
+                fontSize: 20,
+                bold: false,
+                color: '#475569',
+                align: 'center',
+              },
+            ],
+          },
+        ],
       };
     }
     return null;
@@ -89,9 +124,14 @@ export class SpecializedDocumentsService {
     const noteIdStr = noteObj._id ? noteObj._id.toString() : '';
 
     if (noteObj.docType === 'slide') {
-      const base64 = await this.storageService.readPptxBase64(noteIdStr);
-      if (base64 !== null) {
-        noteObj.docData = { format: 'pptx', base64 };
+      const jsonSlides = await this.storageService.readDocument(noteIdStr, 'slide');
+      if (jsonSlides !== null) {
+        noteObj.docData = jsonSlides;
+      } else {
+        const base64 = await this.storageService.readPptxBase64(noteIdStr);
+        if (base64 !== null) {
+          noteObj.docData = { format: 'pptx', base64 };
+        }
       }
     } else {
       const physicalData = await this.storageService.readDocument(noteIdStr, noteObj.docType);
@@ -115,8 +155,8 @@ export class SpecializedDocumentsService {
       providedData ?? this.getDefaultSpecializedData(docType, noteId, title);
 
     let docUrl: string | null = null;
-    if (docType === 'slide') {
-      docUrl = await this.storageService.savePptx(noteId, initialDocData?.base64 ?? '');
+    if (docType === 'slide' && initialDocData?.format === 'pptx' && initialDocData?.base64) {
+      docUrl = await this.storageService.savePptx(noteId, initialDocData.base64);
     } else {
       docUrl = await this.storageService.saveDocument(noteId, docType, initialDocData);
     }
@@ -136,11 +176,11 @@ export class SpecializedDocumentsService {
     let docUrl: string | null = null;
     let memoryDocData: any = undefined;
 
-    if (docType === 'slide') {
-      docUrl = await this.storageService.savePptx(noteId, docData?.base64 ?? '');
+    if (docType === 'slide' && docData?.format === 'pptx' && docData?.base64) {
+      docUrl = await this.storageService.savePptx(noteId, docData.base64);
       memoryDocData = {
         format: 'pptx',
-        base64: docData?.base64 ?? '',
+        base64: docData.base64,
         updatedAt: docData?.updatedAt,
       };
     } else {
@@ -159,6 +199,8 @@ export class SpecializedDocumentsService {
    */
   async readSpecializedDocument(noteId: string, docType: string): Promise<any> {
     if (docType === 'slide') {
+      const jsonSlides = await this.storageService.readDocument(noteId, 'slide');
+      if (jsonSlides !== null) return jsonSlides;
       const base64 = await this.storageService.readPptxBase64(noteId);
       return base64 !== null ? { format: 'pptx', base64 } : null;
     }

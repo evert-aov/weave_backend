@@ -1,7 +1,7 @@
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 texlive-latex-base texlive-latex-recommended texlive-latex-extra \
-    texlive-pictures texlive-science \
+    texlive-pictures texlive-science biber texlive-bibtex-extra \
     texlive-lang-spanish texlive-fonts-recommended texlive-xetex texlive-luatex \
     fontconfig lmodern fonts-dejavu-core fonts-liberation2 fonts-texgyre fonts-texgyre-math \
     fonts-noto-core fonts-noto-mono \

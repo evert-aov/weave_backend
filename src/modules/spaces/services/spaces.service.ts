@@ -1,9 +1,9 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { SpacesRepository } from '../repositories/spaces.repository';
 import { CreateSpaceDto, UpdateSpaceDto } from '../dto/space.dto';
-import { Note, NoteDocument } from '../../notes/entities/note.entity';
+import { Note } from '../../notes/entities/note.entity';
 
 /**
  * Servicio de Gestión de Espacios (Directorios).
@@ -13,20 +13,20 @@ import { Note, NoteDocument } from '../../notes/entities/note.entity';
 export class SpacesService {
   constructor(
     private readonly spacesRepository: SpacesRepository,
-    @InjectModel(Note.name)
-    private readonly noteModel: Model<NoteDocument>,
+    @InjectRepository(Note)
+    private readonly notes: Repository<Note>,
   ) {}
 
   /**
    * Obtiene todos los espacios del usuario. Si el usuario aún no tiene espacios,
-   * crea automáticamente los espacios iniciales en MongoDB.
+   * crea automáticamente los espacios iniciales en PostgreSQL.
    */
   async getSpaces(userId: string) {
     let spaces = await this.spacesRepository.findAllByUser(userId);
     if (spaces.length === 0) {
       // Sembrar espacios iniciales en la base de datos
       const defaultA = await this.spacesRepository.create({
-        userId: new Types.ObjectId(userId) as any,
+        userId,
         name: 'Research',
         path: 'Research',
         parentId: null,
@@ -34,7 +34,7 @@ export class SpacesService {
         icon: 'folder',
       });
       const defaultB = await this.spacesRepository.create({
-        userId: new Types.ObjectId(userId) as any,
+        userId,
         name: 'Personal',
         path: 'Personal',
         parentId: null,
@@ -47,14 +47,14 @@ export class SpacesService {
   }
 
   /**
-   * Crea un nuevo espacio/directorio o subdirectorio en MongoDB.
+   * Crea un nuevo espacio/directorio o subdirectorio en PostgreSQL.
    */
   async createSpace(userId: string, createSpaceDto: CreateSpaceDto) {
     const trimmedName = createSpaceDto.name.trim();
-    let parentObjectId: Types.ObjectId | null = null;
+    let parentObjectId: string | null = null;
     let computedPath = trimmedName;
 
-    if (createSpaceDto.parentId && Types.ObjectId.isValid(createSpaceDto.parentId)) {
+    if (createSpaceDto.parentId) {
       const parent = await this.spacesRepository.findByIdAndUser(createSpaceDto.parentId, userId);
       if (parent) {
         parentObjectId = parent._id;
@@ -63,7 +63,7 @@ export class SpacesService {
     }
 
     return this.spacesRepository.create({
-      userId: new Types.ObjectId(userId) as any,
+      userId,
       name: trimmedName,
       parentId: parentObjectId,
       path: computedPath,
@@ -74,7 +74,7 @@ export class SpacesService {
 
   /**
    * Actualiza el nombre o propiedades de un espacio existente.
-   * Si el nombre del espacio cambia, sincroniza automáticamente todas las notas vinculadas en MongoDB.
+   * Si el nombre del espacio cambia, sincroniza automáticamente todas las notas vinculadas en PostgreSQL.
    */
   async updateSpace(id: string, userId: string, updateSpaceDto: UpdateSpaceDto) {
     const space = await this.spacesRepository.findByIdAndUser(id, userId);
@@ -87,11 +87,11 @@ export class SpacesService {
 
     const allSpaces = await this.spacesRepository.findAllByUser(userId);
 
-    let newParentId: Types.ObjectId | null = space.parentId ? new Types.ObjectId(space.parentId.toString()) : null;
+    let newParentId = space.parentId;
     let newPath = space.path || newName;
 
     if (updateSpaceDto.parentId !== undefined) {
-      if (updateSpaceDto.parentId && Types.ObjectId.isValid(updateSpaceDto.parentId)) {
+      if (updateSpaceDto.parentId) {
         const targetParentIdStr = updateSpaceDto.parentId.toString();
         if (targetParentIdStr === id) {
           throw new BadRequestException('A directory cannot be its own parent');
@@ -154,10 +154,10 @@ export class SpacesService {
           await this.spacesRepository.update(s._id.toString(), userId, { path: childNewPath });
 
           if (s.path && s.path !== childNewPath) {
-            await this.noteModel.updateMany(
-              { userId: new Types.ObjectId(userId) as any, space: s.path },
-              { $set: { space: childNewPath } },
-            ).exec();
+            await this.notes.update(
+              { userId, space: s.path },
+              { space: childNewPath },
+            );
           }
           await updateDescendantPaths(s._id.toString(), childNewPath);
         }
@@ -167,27 +167,27 @@ export class SpacesService {
 
     // Sincronizar las notas que apuntaban al directorio anterior
     if (oldPath !== newPath) {
-      await this.noteModel.updateMany(
+      await this.notes.update(
         {
-          userId: new Types.ObjectId(userId) as any,
+          userId,
           space: oldPath,
         },
         {
-          $set: { space: newPath },
+          space: newPath,
         },
-      ).exec();
+      );
     }
 
     if (oldName !== newName) {
-      await this.noteModel.updateMany(
+      await this.notes.update(
         {
-          userId: new Types.ObjectId(userId) as any,
+          userId,
           space: oldName,
         },
         {
-          $set: { space: newPath },
+          space: newPath,
         },
-      ).exec();
+      );
     }
 
     return updated;

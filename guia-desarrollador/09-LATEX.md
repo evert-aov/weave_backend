@@ -113,9 +113,7 @@ El ejemplo de precalentamiento y la prueba Docker incluyen el primer esquema.
 
 Se aceptan fuentes en la solicitud, sin leer documentos ajenos ni archivos de uploads.
 La compilación no guarda ni modifica la nota. El código puro se persiste mediante la API
-habitual de notas, con verificación de propietario, en Mongo:
-`docType: 'latex', docData: {version:1, source:string}`. La hidratación y el borrado omiten
-el almacenamiento físico de documentos especializados para este tipo.
+habitual de notas. PostgreSQL conserva el propietario y la referencia al JSON privado. La API hidrata `docData: {version:1, source:string}` al abrir la nota.
 
 El modo fragmento agrega un preámbulo (incluyendo `\usepackage[siunitx]{circuitikz}` salvo que el fragmento ya lo cargue) y el entorno document si no hay documentclass, elevando las directivas iniciales de preámbulo antes de `\begin{document}` cuando existen.
 Ambos modos incorporan `\providecommand{\hr}{...}` mediante `\AtBeginDocument` y cargan automáticamente `\usetikzlibrary{babel}` antes de `\begin{document}` cuando conviven `tikz`/`circuitikz` y `babel` (evitando conflictos con los caracteres activos `<` y `>` de la notación `<valor\unidad>` de `siunitx`). En documentos completos se agrega en la misma primera línea para

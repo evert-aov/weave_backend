@@ -21,7 +21,9 @@
     "test:debug": "node --inspect-brk --experimental-vm-modules -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json",
     "storage:optimize-sheets": "node scripts/optimize-sheet-storage.cjs",
-    "test:storage-migration": "node --test scripts/optimize-sheet-storage.spec.cjs"
+    "test:storage-migration": "node --test scripts/optimize-sheet-storage.spec.cjs",
+    "db:import": "node --env-file-if-exists=.env --env-file-if-exists=.env.local dist/database/import-mongo.js",
+    "db:verify": "node --env-file-if-exists=.env --env-file-if-exists=.env.local dist/database/import-mongo.js --verify"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1161.0",
@@ -30,13 +32,13 @@
     "@nestjs/config": "^12.0.1",
     "@nestjs/core": "^12.0.1",
     "@nestjs/jwt": "^12.0.2",
-    "@nestjs/mongoose": "^12.0.0",
     "@nestjs/passport": "^12.0.0",
     "@nestjs/platform-express": "^12.0.1",
     "@nestjs/schematics": "^12.0.0",
     "@nestjs/serve-static": "^12.0.0",
     "@nestjs/swagger": "^12.1.3",
     "@nestjs/throttler": "^6.8.0",
+    "@nestjs/typeorm": "^12.0.3",
     "@types/bcryptjs": "^2.4.6",
     "@types/express": "^5.0.0",
     "@types/multer": "^2.3.0",
@@ -47,12 +49,14 @@
     "class-validator": "^0.15.1",
     "express": "5.2.1",
     "helmet": "^8.3.0",
-    "mongoose": "^9.11.1",
+    "mongodb": "^7.7.0",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
+    "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "tsconfig-paths": "^4.2.0",
+    "typeorm": "^1.1.3",
     "typescript": "^6.0.2"
   },
   "devDependencies": {

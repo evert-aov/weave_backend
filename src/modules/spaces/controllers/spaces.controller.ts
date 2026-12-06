@@ -26,7 +26,7 @@ export class SpacesController {
   constructor(private readonly spacesService: SpacesService) {}
 
   /**
-   * Obtiene la lista de todos los espacios/directorios del usuario actual en MongoDB.
+   * Obtiene la lista de todos los espacios/directorios del usuario actual en PostgreSQL.
    */
   @Get()
   async getSpaces(@CurrentUser('id') userId: string) {
@@ -34,7 +34,7 @@ export class SpacesController {
   }
 
   /**
-   * Crea un nuevo espacio/directorio en MongoDB.
+   * Crea un nuevo espacio/directorio en PostgreSQL.
    */
   @Post()
   async createSpace(

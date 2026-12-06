@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsBoolean, IsIn, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength, Matches, ArrayMaxSize, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Max, MaxLength, Matches, Min, ArrayMaxSize, ValidateNested } from 'class-validator';
 
 export class ChatMessageDto {
   @IsString()
@@ -98,4 +98,29 @@ export class ChatRequestDto {
   @IsOptional()
   @IsBoolean()
   persistHistory?: boolean;
+}
+
+export class RagIndexSpaceDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  space?: string;
+}
+
+export class RagQueryDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(4000)
+  query: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  space?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  limit?: number;
 }

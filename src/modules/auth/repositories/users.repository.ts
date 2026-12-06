@@ -1,38 +1,48 @@
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
-import { User, UserDocument } from '../entities/user.entity';
+import { WorkspaceOwner } from '../../../database/workspace-owner';
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { QueryFailedError, Repository } from 'typeorm';
+import { User } from '../entities/user.entity';
+import { newRecordId } from '../../../database/record';
 
-/**
- * Repositorio de Usuarios.
- * Desacopla la lógica de acceso a datos en MongoDB del servicio de dominio.
- */
 @Injectable()
 export class UsersRepository {
   constructor(
-    @InjectModel(User.name)
-    private readonly userModel: Model<UserDocument>,
+    @InjectRepository(User) private readonly users: Repository<User>,
   ) {}
 
-  /**
-   * Busca un usuario por su dirección de correo electrónico.
-   */
-  async findByEmail(email: string): Promise<UserDocument | null> {
-    return this.userModel.findOne({ email }).exec();
+  findByEmail(email: string) {
+    return this.users
+      .createQueryBuilder('u')
+      .addSelect('u.password')
+      .where('u.email = :email', { email: email.trim().toLowerCase() })
+      .getOne();
   }
 
-  /**
-   * Busca un usuario por su identificador único.
-   */
-  async findById(id: string): Promise<UserDocument | null> {
-    return this.userModel.findById(id).exec();
+  findById(id: string) {
+    return this.users.findOneBy({ _id: id });
   }
 
-  /**
-   * Crea y persiste un nuevo usuario en la base de datos.
-   */
-  async create(userData: Partial<User>): Promise<UserDocument> {
-    const user = new this.userModel(userData);
-    return user.save();
+  async create(data: Pick<User, 'name' | 'email' | 'password' | 'avatar'>) {
+    const user = this.users.create({
+      ...data,
+      _id: newRecordId(),
+      name: data.name.trim(),
+      email: data.email.trim().toLowerCase(),
+    });
+    try {
+      await this.users.manager.transaction(async (manager) => {
+        await manager.insert(WorkspaceOwner, { _id: user._id });
+        await manager.insert(User, user);
+      });
+    } catch (error) {
+      if (
+        error instanceof QueryFailedError &&
+        error.driverError.code === '23505'
+      )
+        throw new BadRequestException('Email is already registered');
+      throw error;
+    }
+    return user;
   }
 }

@@ -3,15 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { UsersRepository } from '../../modules/auth/repositories/users.repository';
-
-function resolveJwtSecret(configService: ConfigService): string {
-  const secret = (configService.get<string>('JWT_SECRET') ?? process.env.JWT_SECRET)?.trim();
-  if (secret && secret.length >= 24) return secret;
-  if ((configService.get<string>('NODE_ENV') ?? process.env.NODE_ENV) === 'production') {
-    throw new Error('JWT_SECRET debe estar configurado con al menos 24 caracteres en producción');
-  }
-  return secret || 'weave_dev_only_jwt_secret_key_2026';
-}
+import { AuthSessionsService } from '../../modules/auth/services/auth-sessions.service';
+import { ACCESS_AUDIENCE, resolveJwtSecret } from '../security/jwt.config';
 
 /**
  * Estrategia de Passport para validar tokens JWT en peticiones autenticadas.
@@ -20,19 +13,30 @@ function resolveJwtSecret(configService: ConfigService): string {
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
     private readonly usersRepository: UsersRepository,
+    private readonly sessions: AuthSessionsService,
     configService: ConfigService,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
       secretOrKey: resolveJwtSecret(configService),
+      audience: ACCESS_AUDIENCE,
+      algorithms: ['HS256'],
     });
   }
 
   /**
    * Valida la carga útil (payload) del token JWT y recupera el usuario correspondiente.
    */
-  async validate(payload: { sub: string; email: string }) {
+  async validate(payload: { sub: string; sid: string; exp: number }) {
+    if (
+      typeof payload.sid !== 'string' ||
+      typeof payload.sub !== 'string' ||
+      !Number.isSafeInteger(payload.exp) ||
+      !(await this.sessions.isActive(payload.sid, payload.sub))
+    ) {
+      throw new UnauthorizedException();
+    }
     const user = await this.usersRepository.findById(payload.sub);
     if (!user) {
       throw new UnauthorizedException('User not found or invalid token');

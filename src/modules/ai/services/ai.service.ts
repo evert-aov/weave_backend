@@ -3,13 +3,17 @@ import {
   BadGatewayException,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
   ConflictException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ChatRequestDto } from '../dto/chat.dto';
+import { ChatRequestDto, RagQueryDto } from '../dto/chat.dto';
 import { normalizeChatRequest } from '../dto/chat-limits';
+import { NotesRepository } from '../../notes/repositories/notes.repository';
+import { SpecializedDocumentsService } from '../../notes/services/specialized-documents.service';
+import { extractSearchableText } from '../../notes/services/note-text-extractor';
 
 export interface GeneratedAiImage {
   mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
@@ -42,11 +46,33 @@ export interface AiHistoryPage {
   nextBefore: number | null;
 }
 
+export interface RagChunkHit {
+  noteId: string;
+  title: string;
+  docType: string;
+  space: string;
+  snippet: string;
+  score: number;
+}
+
+export interface RagIndexResult {
+  indexedDocuments: number;
+  indexedChunks: number;
+}
+
+export interface RagQueryResult {
+  hits: RagChunkHit[];
+}
+
 @Injectable()
 export class AiService {
   private readonly logger = new Logger(AiService.name);
 
-  constructor(private readonly configService: ConfigService) {}
+  constructor(
+    private readonly configService: ConfigService,
+    @Optional() private readonly notesRepository?: NotesRepository,
+    @Optional() private readonly specializedDocsService?: SpecializedDocumentsService,
+  ) {}
 
   /**
    * Reenvía una solicitud ya autenticada a FastAPI, propietario de prompts y credenciales cloud.
@@ -73,6 +99,68 @@ export class AiService {
   createConversation(userId: string, title: string) { return this.request('POST', '/internal/conversations', userId, { title }); }
   renameConversation(userId: string, id: string, title: string) { return this.request('PATCH', `/internal/conversations/${this.conversationId(id)}`, userId, { title }); }
   deleteConversation(userId: string, id: string) { return this.request('DELETE', `/internal/conversations/${this.conversationId(id)}`, userId); }
+
+  async indexSpaceRag(userId: string, space?: string): Promise<RagIndexResult> {
+    if (!this.notesRepository) {
+      throw new ServiceUnavailableException('El repositorio de notas no está disponible para indexar RAG.');
+    }
+    const normalizedSpace = space?.trim();
+    const notes = await this.notesRepository.findAllByUser(
+      userId,
+      normalizedSpace && normalizedSpace !== 'all' ? normalizedSpace : undefined,
+    );
+
+    const payloadDocs: Array<{
+      noteId: string;
+      title: string;
+      docType: string;
+      space: string;
+      text: string;
+    }> = [];
+
+    for (const note of notes) {
+      const { contentFile: _ignored, ...noteObj } = note as typeof note & { contentFile?: string | null };
+      const hydrated = this.specializedDocsService
+        ? await this.specializedDocsService.hydrateDocument(noteObj)
+        : noteObj;
+      const text = extractSearchableText(hydrated).trim();
+      if (!text) continue;
+      payloadDocs.push({
+        noteId: hydrated._id,
+        title: (hydrated.title || 'Sin título').slice(0, 300),
+        docType: (hydrated.docType || 'note').slice(0, 40),
+        space: (hydrated.space || 'General').slice(0, 200),
+        text: text.slice(0, 480_000),
+      });
+    }
+
+    if (!payloadDocs.length) {
+      return { indexedDocuments: 0, indexedChunks: 0 };
+    }
+
+    let indexedDocuments = 0;
+    let indexedChunks = 0;
+    for (let i = 0; i < payloadDocs.length; i += 250) {
+      const batch = payloadDocs.slice(i, i + 250);
+      const res = await this.request<RagIndexResult>('POST', '/internal/rag/index', userId, {
+        documents: batch,
+      });
+      indexedDocuments += res.indexedDocuments || 0;
+      indexedChunks += res.indexedChunks || 0;
+    }
+
+    return { indexedDocuments, indexedChunks };
+  }
+
+  async querySpaceRag(userId: string, dto: RagQueryDto): Promise<RagQueryResult> {
+    const normalizedSpace = dto.space?.trim();
+    return this.request<RagQueryResult>('POST', '/internal/rag/query', userId, {
+      query: dto.query,
+      ...(normalizedSpace && normalizedSpace !== 'all' ? { space: normalizedSpace } : {}),
+      ...(dto.limit ? { limit: dto.limit } : {}),
+    });
+  }
+
   private conversationId(id: string): string {
     if (!/^(default|[a-f0-9-]{36})$/.test(id)) throw new BadRequestException('Chat no válido.');
     return id;

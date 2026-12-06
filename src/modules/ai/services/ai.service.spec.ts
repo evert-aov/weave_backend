@@ -295,4 +295,84 @@ describe('AiService', () => {
     expect(JSON.parse(fetchSpy.mock.calls.at(-1)![1]!.body as string).model).toBe('gemini-2.5-flash-image');
   });
 
+  it('indexes hydrated user notes by space and queries RAG via authenticated FastAPI endpoints', async () => {
+    const notesRepoMock = {
+      findAllByUser: jest.fn().mockResolvedValue([
+        {
+          _id: 'note-rag-1',
+          title: 'Plan de arquitectura',
+          docType: 'block',
+          space: 'Ingenieria',
+          blocks: [{ id: 'b1', type: 'text', order: 0, content: { html: '<p>PostgreSQL + R2 + RAG en MongoDB</p>' } }],
+        },
+        {
+          _id: 'note-rag-empty',
+          title: 'Vacía',
+          docType: 'block',
+          space: 'Ingenieria',
+          blocks: [],
+        },
+      ]),
+    };
+    const specializedMock = {
+      hydrateDocument: jest.fn(async (note) => note),
+    };
+
+    const ragService = new AiService(
+      configService as ConfigService,
+      notesRepoMock as any,
+      specializedMock as any,
+    );
+
+    fetchSpy.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ indexedDocuments: 1, indexedChunks: 1 }),
+    } as Response);
+
+    const indexResult = await ragService.indexSpaceRag('user-rag-1', 'Ingenieria');
+    expect(indexResult).toEqual({ indexedDocuments: 1, indexedChunks: 1 });
+    expect(notesRepoMock.findAllByUser).toHaveBeenCalledWith('user-rag-1', 'Ingenieria');
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'http://ai.internal:8000/internal/rag/index',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          'x-ai-service-token': 'bridge-token',
+          'x-weave-user-id': 'user-rag-1',
+        }),
+      }),
+    );
+    const indexedBody = JSON.parse(fetchSpy.mock.calls[0][1]!.body as string);
+    expect(indexedBody.documents).toHaveLength(1);
+    expect(indexedBody.documents[0].noteId).toBe('note-rag-1');
+    expect(indexedBody.documents[0].text).toContain('PostgreSQL + R2 + RAG en MongoDB');
+
+    fetchSpy.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        hits: [
+          {
+            noteId: 'note-rag-1',
+            title: 'Plan de arquitectura',
+            docType: 'block',
+            space: 'Ingenieria',
+            snippet: 'PostgreSQL + R2 + RAG en MongoDB',
+            score: 0.89,
+          },
+        ],
+      }),
+    } as Response);
+
+    const queryResult = await ragService.querySpaceRag('user-rag-1', {
+      query: '¿Dónde corre el RAG?',
+      space: 'Ingenieria',
+      limit: 5,
+    });
+    expect(queryResult.hits).toHaveLength(1);
+    expect(fetchSpy).toHaveBeenLastCalledWith(
+      'http://ai.internal:8000/internal/rag/query',
+      expect.objectContaining({ method: 'POST' }),
+    );
+  });
+
 });

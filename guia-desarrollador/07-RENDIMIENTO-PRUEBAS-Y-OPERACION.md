@@ -11,7 +11,7 @@ completo por compatibilidad y no es apropiado para un árbol de navegación gran
 
 ```mermaid
 flowchart LR
-  List[Listado resumido] --> Projection[Proyección de metadatos Mongo]
+  List[Listado resumido] --> Projection[Proyección de metadatos PostgreSQL]
   Detail[Detalle seleccionado] --> Ownership[Consulta por ID y usuario]
   Ownership --> Hydrate[Hidratar solo ese documento]
   Hydrate --> File[JSON o PPTX]
@@ -33,11 +33,11 @@ las regresiones de resumen verifican que no se hidraten archivos y que la nota d
 no exponga contenido en esa vista. No usar una cantidad fija de tests como criterio de vigencia.
 
 `npm run test:e2e` sigue apuntando a un scaffold que espera `Hello World!` en `/` y construye
-`AppModule` con conexión Mongo. No representa actualmente una suite de producto lista para
+`AppModule` con conexión PostgreSQL. No representa actualmente una suite de producto lista para
 validar documentos, archivos, permisos y rendimiento de extremo a extremo.
 
 Para una comprobación integrada, usar una cuenta de prueba y verificar login, listado resumido,
-detalle, edición, recarga y un documento de cada tipo. MongoDB, el volumen de archivos y FastAPI
+detalle, edición, recarga y un documento de cada tipo. PostgreSQL, el volumen de archivos y FastAPI
 deben probarse por separado de los dobles unitarios.
 
 ## Diagnóstico
@@ -53,12 +53,12 @@ deben probarse por separado de los dobles unitarios.
 
 La optimización del frontend y sus métricas se documentan en
 [rendimiento de Angular](../../frontend/guia-desarrollador/07-RENDIMIENTO-Y-PRUEBAS.md).
-No atribuir el tiempo de compilación del dev server al tiempo de una consulta Mongo.
+No atribuir el tiempo de compilación del dev server al tiempo de una consulta PostgreSQL.
 
 ## Despliegue
 
 Compilar antes de ejecutar `npm run start:prod`. Conservar `.env` fuera del repositorio, un
-volumen durable para `uploads/`, respaldo Mongo y conectividad interna a FastAPI. El frontend
+volumen durable para `uploads/`, respaldo PostgreSQL y conectividad interna a FastAPI. El frontend
 necesita fallback SPA y un proxy correcto para `/api` y `/uploads` cuando se sirve desde otro
 proceso. La política actual de archivos públicos y CORS está descrita en el capítulo 02.
 

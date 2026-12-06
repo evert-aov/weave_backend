@@ -1,7 +1,7 @@
 # Guía del desarrollador — backend NestJS de Weave
 
 El backend expone la API pública de Weave, valida sesiones JWT y conserva documentos privados
-por usuario. Usa MongoDB para identidad y metadatos, disco local para archivos especializados
+por usuario. Usa PostgreSQL para identidad y metadatos, disco local para archivos especializados
 y un puente HTTP interno hacia FastAPI para generación de IA.
 
 ## Contenido
@@ -18,16 +18,16 @@ y un puente HTTP interno hacia FastAPI para generación de IA.
 | [07 — Rendimiento y operación](07-RENDIMIENTO-PRUEBAS-Y-OPERACION.md) | Pruebas, consultas y despliegue. |
 | [08 — Directorios y flujos](08-MAPA-DE-DIRECTORIOS-Y-FLUJOS.md) | Responsabilidades y extensión. |
 
-| [09 — LaTeX](09-LATEX.md) | Fuentes en Mongo, compilación aislada, paquetes, límites y operación. |
+| [09 — LaTeX](09-LATEX.md) | Fuentes en archivos JSON, compilación aislada, paquetes, límites y operación. |
 
 ## Inicio rápido
 
-Desde `backend/`, con MongoDB disponible:
+Desde `backend/`, con PostgreSQL disponible:
 
 ```sh
 npm ci
 cp .env.example .env
-# completar JWT_SECRET, conexión Mongo y puente IA si se va a utilizar
+# completar JWT_SECRET, conexión PostgreSQL y puente IA si se va a utilizar
 npm run start:dev
 ```
 
@@ -43,6 +43,6 @@ npm run build
 ```
 
 Las pruebas sustituyen repositorios y proveedores. No equivalen a probar una instancia real de
-MongoDB ni una generación cloud. Al cambiar contratos, verificar también los consumidores en
+PostgreSQL ni una generación cloud. Al cambiar contratos, verificar también los consumidores en
 las guías de [Angular](../../frontend/guia-desarrollador/README.md) y
 [FastAPI](../../ia/guia-desarrollador/README.md).

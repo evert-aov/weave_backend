@@ -1,82 +1,35 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
-import { Space, SpaceDocument } from '../entities/space.entity';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { Space } from '../entities/space.entity';
+import { newRecordId } from '../../../database/record';
 
-/**
- * Repositorio de Espacios (Directorios).
- * Abstrae y desacopla la persistencia en MongoDB de la lógica de negocio.
- */
 @Injectable()
 export class SpacesRepository {
   constructor(
-    @InjectModel(Space.name)
-    private readonly spaceModel: Model<SpaceDocument>,
+    @InjectRepository(Space) private readonly spaces: Repository<Space>,
   ) {}
 
-  /**
-   * Obtiene todos los espacios creados por un usuario.
-   */
-  async findAllByUser(userId: string): Promise<SpaceDocument[]> {
-    return this.spaceModel
-      .find({ userId: new Types.ObjectId(userId) as any })
-      .sort({ createdAt: 1 })
-      .exec();
+  findAllByUser(userId: string) {
+    return this.spaces.find({ where: { userId }, order: { createdAt: 'ASC' } });
   }
 
-  /**
-   * Busca un espacio por su ID y usuario propietario.
-   */
-  async findByIdAndUser(id: string, userId: string): Promise<SpaceDocument | null> {
-    if (!Types.ObjectId.isValid(id)) return null;
-    return this.spaceModel
-      .findOne({
-        _id: new Types.ObjectId(id),
-        userId: new Types.ObjectId(userId) as any,
-      })
-      .exec();
+  findByIdAndUser(id: string, userId: string) {
+    return this.spaces.findOneBy({ _id: id, userId });
   }
 
-  /**
-   * Crea y persiste un nuevo espacio en la base de datos.
-   */
-  async create(spaceData: Partial<Space>): Promise<SpaceDocument> {
-    const space = new this.spaceModel(spaceData);
-    return space.save();
+  create(data: Partial<Space>) {
+    return this.spaces.save(
+      this.spaces.create({ ...data, _id: newRecordId() }),
+    );
   }
 
-  /**
-   * Actualiza el nombre, color o icono de un espacio existente.
-   */
-  async update(
-    id: string,
-    userId: string,
-    updateData: Partial<Space>,
-  ): Promise<SpaceDocument | null> {
-    if (!Types.ObjectId.isValid(id)) return null;
-    return this.spaceModel
-      .findOneAndUpdate(
-        {
-          _id: new Types.ObjectId(id),
-          userId: new Types.ObjectId(userId) as any,
-        },
-        { $set: updateData },
-        { new: true },
-      )
-      .exec();
+  async update(id: string, userId: string, data: Partial<Space>) {
+    await this.spaces.update({ _id: id, userId }, data);
+    return this.findByIdAndUser(id, userId);
   }
 
-  /**
-   * Elimina un espacio por su ID.
-   */
-  async delete(id: string, userId: string): Promise<boolean> {
-    if (!Types.ObjectId.isValid(id)) return false;
-    const result = await this.spaceModel
-      .deleteOne({
-        _id: new Types.ObjectId(id),
-        userId: new Types.ObjectId(userId) as any,
-      })
-      .exec();
-    return (result.deletedCount ?? 0) > 0;
+  async delete(id: string, userId: string) {
+    return (await this.spaces.delete({ _id: id, userId })).affected === 1;
   }
 }

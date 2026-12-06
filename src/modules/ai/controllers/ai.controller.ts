@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { AiService } from '../services/ai.service';
-import { ChatRequestDto, ConversationTitleDto } from '../dto/chat.dto';
+import { ChatRequestDto, ConversationTitleDto, RagIndexSpaceDto, RagQueryDto } from '../dto/chat.dto';
 
 /**
  * Controlador de Inteligencia Artificial para el Agente Weave AI.
@@ -47,5 +47,15 @@ export class AiController {
   @Delete('conversations/:id')
   deleteConversation(@CurrentUser('id') userId: string, @Param('id') id: string) {
     return this.aiService.deleteConversation(userId, id);
+  }
+
+  @Post('rag/index-space')
+  indexSpaceRag(@CurrentUser('id') userId: string, @Body() dto: RagIndexSpaceDto) {
+    return this.aiService.indexSpaceRag(userId, dto.space);
+  }
+
+  @Post('rag/query')
+  querySpaceRag(@CurrentUser('id') userId: string, @Body() dto: RagQueryDto) {
+    return this.aiService.querySpaceRag(userId, dto);
   }
 }

@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
 
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
-const BLOCKED_PUBLIC_EXT_RE = /\.(?:json|pptx)$/i;
+const PUBLIC_ASSET_EXT = /\.(?:jpe?g|png|webp|gif|bmp|svg|pdf|docx?|xlsx?|ppt)$/i;
 
 /**
  * Sirve activos públicos (imágenes/adjuntos) desde disco local con fallback directo desde R2.
@@ -76,7 +76,7 @@ export class UploadsFallbackController {
       filename.startsWith('.') ||
       filename.includes('\\') ||
       path.basename(filename) !== filename ||
-      BLOCKED_PUBLIC_EXT_RE.test(filename)
+      !PUBLIC_ASSET_EXT.test(filename)
     ) {
       res.status(HttpStatus.NOT_FOUND).send('Asset not found');
       return;
@@ -96,7 +96,7 @@ export class UploadsFallbackController {
           );
           if (response.Body) {
             const bytes = await response.Body.transformToByteArray();
-            if (response.ContentType) res.setHeader('Content-Type', response.ContentType);
+            res.type(path.extname(filename));
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
             res.status(HttpStatus.OK).send(Buffer.from(bytes));
             return;

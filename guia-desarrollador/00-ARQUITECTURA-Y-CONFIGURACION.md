@@ -2,15 +2,16 @@
 
 [Volver al índice](README.md)
 
-El proyecto usa NestJS modular, Mongoose, Passport JWT y DTOs con `class-validator`.
+El proyecto usa NestJS modular, TypeORM, Passport JWT y DTOs con `class-validator`.
 [package.json](../package.json) y `package-lock.json` definen dependencias y resolución.
 
 ```mermaid
 flowchart LR
   Angular[Angular] --> Controllers[Controladores y JWT]
   Controllers --> Services[Servicios de dominio]
-  Services --> Repositories[Repositorios Mongoose]
-  Repositories --> Mongo[(MongoDB)]
+  Services --> Repositories[Repositorios TypeORM]
+  Repositories --> SQL[(PostgreSQL)]
+  FastAPI --> Mongo[(MongoDB)]
   Services --> Storage[Almacenamiento de documentos]
   Storage --> Files[(uploads/)]
   Controllers --> Bridge[AiService: puente HTTP]
@@ -19,15 +20,14 @@ flowchart LR
 
 ## Composición
 
-[AppModule](../src/app.module.ts) instala configuración global, conexión MongoDB y archivos
+[AppModule](../src/app.module.ts) instala configuración global, conexión PostgreSQL y archivos
 estáticos, e importa `AuthModule`, `NotesModule`, `SpacesModule`, `AssetsModule` y `AiModule`.
 Los controladores traducen HTTP; los servicios coordinan reglas; los repositorios mantienen
 filtros de propietario y acceso a datos.
 
 [main.ts](../src/main.ts) crea `uploads/`, configura CORS y `ValidationPipe`, instala parsers
 JSON/urlencoded y abre el puerto. IA usa 64 MiB de JSON; las demás rutas conservan `100mb`.
-Ver [puente de IA](06-PUENTE-DE-IA.md) para el orden de los parsers. Ese límite HTTP no es el límite BSON de MongoDB;
-los documentos especializados se guardan en archivos para evitar incluir toda su carga allí.
+Ver [puente de IA](06-PUENTE-DE-IA.md) para el orden de los parsers. Los documentos se guardan en archivos.
 
 ## Variables
 
@@ -36,7 +36,9 @@ los documentos especializados se guardan en archivos para evitar incluir toda su
 | Variable | Uso efectivo |
 | --- | --- |
 | `PORT` | Puerto HTTP, por defecto `5001`. |
-| `MONGODB_URI` | Conexión Mongo; por defecto `mongodb://127.0.0.1:27017/weave_db`. |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS`, `DB_NAME` | Conexión PostgreSQL. |
+| `DOCUMENT_STORAGE_DIR` | Directorio privado para los archivos de documentos. |
+| `MIGRATION_MONGO_URI` | Origen del importador de Atlas. |
 | `JWT_SECRET` | Firma y validación de tokens. Configurarlo explícitamente. |
 | `AI_SERVICE_URL` | URL interna de FastAPI, normalmente `http://127.0.0.1:5002`. |
 | `AI_SERVICE_TOKEN` | Secreto compartido con FastAPI, diferente del JWT. |
@@ -44,7 +46,7 @@ los documentos especializados se guardan en archivos para evitar incluir toda su
 | `ALLOWED_ORIGINS` | Lista leída por CORS; revisar el comportamiento del capítulo 02. |
 
 `JWT_EXPIRES_IN`, `UPLOAD_DIR` y `MAX_FILE_SIZE_MB` aparecen en el ejemplo histórico, pero no
-controlan actualmente esos valores: JWT se configura con `7d`, el directorio se calcula como
+controlan actualmente esos valores: el JWT de acceso dura 15 minutos, el directorio se calcula como
 `uploads/` y Multer usa 50 MiB. No afirmar que cambiar esas variables cambia el comportamiento.
 
 ## Comandos

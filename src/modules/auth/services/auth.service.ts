@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   Injectable,
@@ -8,7 +9,16 @@ import * as bcrypt from 'bcryptjs';
 import { UsersRepository } from '../repositories/users.repository';
 import { RegisterDto } from '../dto/register.dto';
 import { LoginDto } from '../dto/login.dto';
+import { User } from '../entities/user.entity';
 import { AuthResponseDto } from '../dto/auth-response.dto';
+import {
+  AuthSessionsService,
+  type IssuedSession,
+} from './auth-sessions.service';
+import {
+  ACCESS_AUDIENCE,
+  ACCESS_SECONDS,
+} from '../../../common/security/jwt.config';
 
 /**
  * Servicio de dominio para Autenticación.
@@ -19,12 +29,13 @@ export class AuthService {
   constructor(
     private readonly usersRepository: UsersRepository,
     private readonly jwtService: JwtService,
+    private readonly sessions: AuthSessionsService,
   ) {}
 
   /**
    * Registra un nuevo usuario en Weave verificando unicidad de correo.
    */
-  async register(registerDto: RegisterDto): Promise<AuthResponseDto> {
+  async register(registerDto: RegisterDto) {
     const existingUser = await this.usersRepository.findByEmail(
       registerDto.email,
     );
@@ -44,23 +55,13 @@ export class AuthService {
       )}`,
     });
 
-    const token = this.generateToken(user._id.toString(), user.email);
-
-    return {
-      accessToken: token,
-      user: {
-        id: user._id.toString(),
-        name: user.name,
-        email: user.email,
-        avatar: user.avatar,
-      },
-    };
+    return this.startSession(user);
   }
 
   /**
    * Autentica credenciales y emite token de sesión.
    */
-  async login(loginDto: LoginDto): Promise<AuthResponseDto> {
+  async login(loginDto: LoginDto) {
     const user = await this.usersRepository.findByEmail(loginDto.email);
     if (!user || !user.password) {
       throw new UnauthorizedException('Invalid email or password');
@@ -71,17 +72,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    const token = this.generateToken(user._id.toString(), user.email);
-
-    return {
-      accessToken: token,
-      user: {
-        id: user._id.toString(),
-        name: user.name,
-        email: user.email,
-        avatar: user.avatar,
-      },
-    };
+    return this.startSession(user);
   }
 
   /**
@@ -92,6 +83,10 @@ export class AuthService {
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
+    return this.profile(user);
+  }
+
+  private profile(user: User) {
     return {
       id: user._id.toString(),
       name: user.name,
@@ -100,13 +95,36 @@ export class AuthService {
     };
   }
 
-  /**
-   * Genera un token JWT firmado.
-   */
-  private generateToken(userId: string, email: string): string {
-    return this.jwtService.sign({
-      sub: userId,
-      email,
-    });
+  async refresh(token?: string) {
+    const credential = this.sessions.readRefresh(token);
+    const user = await this.getProfile(credential.sub);
+    const session = await this.sessions.rotate(credential);
+    return this.response(user, session);
+  }
+
+  logout(token?: string) {
+    return this.sessions.revoke(token);
+  }
+
+  private async startSession(user: User) {
+    const session = await this.sessions.create(user._id.toString());
+    return this.response(this.profile(user), session);
+  }
+
+  private response(user: AuthResponseDto['user'], session: IssuedSession) {
+    const accessToken = this.jwtService.sign(
+      { sub: user.id, email: user.email, sid: session.sid },
+      {
+        audience: ACCESS_AUDIENCE,
+        expiresIn: ACCESS_SECONDS,
+        jwtid: randomUUID(),
+      },
+    );
+    return {
+      accessToken,
+      user,
+      refreshToken: session.refreshToken,
+      expiresAt: session.expiresAt,
+    };
   }
 }

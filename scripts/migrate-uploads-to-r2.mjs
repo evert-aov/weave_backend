@@ -40,7 +40,7 @@ function getFilesRecursively(dir, baseDir = dir) {
   if (!fs.existsSync(dir)) return results;
   const list = fs.readdirSync(dir);
   for (const file of list) {
-    if (file.startsWith('.~lock.')) continue;
+    if (file.startsWith('.~lock.') || (dir === baseDir && file === 'postgres') || /^(block|latex)-[a-f0-9-]{36}\.json$/.test(file)) continue;
     const fullPath = path.join(dir, file);
     const stat = fs.statSync(fullPath);
     if (stat.isDirectory()) {

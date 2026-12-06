@@ -1,39 +1,22 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument } from 'mongoose';
+import { WorkspaceOwner } from '../../../database/workspace-owner';
+import { Column, Entity, ForeignKey } from 'typeorm';
+import { TimestampedRecord } from '../../../database/record';
 
-/**
- * Tipo que representa el documento de Mongoose para la entidad User.
- */
-export type UserDocument = HydratedDocument<User>;
-
-/**
- * Entidad que modela un usuario en el sistema Weave.
- * Gestiona credenciales de acceso y perfil básico.
- */
-@Schema({
-  timestamps: true,
-  toJSON: {
-    transform: (_, ret: any) => {
-      delete ret.password;
-      return ret;
-    },
-  },
-})
-export class User {
-  @Prop({ required: true, trim: true })
+@Entity('users')
+@ForeignKey(() => WorkspaceOwner, ['_id'], ['_id'])
+export class User extends TimestampedRecord {
+  @Column('text')
   name: string;
 
-  @Prop({ required: true, unique: true, lowercase: true, trim: true })
+  @Column('text', { unique: true })
   email: string;
 
-  @Prop({ required: true })
-  password?: string;
+  @Column('text', { select: false })
+  password: string;
 
-  @Prop({ default: 'user' })
+  @Column('text', { default: 'user' })
   role: string;
 
-  @Prop({ default: '' })
+  @Column('text', { default: '' })
   avatar: string;
 }
-
-export const UserSchema = SchemaFactory.createForClass(User);

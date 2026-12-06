@@ -4,7 +4,17 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { CompileLatexDto } from './latex.dto';
 
-export interface LatexResult { pdf?: string; log: string; success: boolean }
+export interface LatexSyncTexMap {
+  lineToPage: Record<string, number>;
+  pageToLine: Record<string, number>;
+}
+
+export interface LatexResult {
+  pdf?: string;
+  log: string;
+  success: boolean;
+  synctex?: LatexSyncTexMap;
+}
 
 /** Runs untrusted TeX in a disposable container, never in the Nest host. */
 @Injectable()
@@ -91,15 +101,55 @@ export function prepareLatex(source: string, mode: 'document' | 'fragment' = 'do
   return compatibility + source;
 }
 
+const SAFE_AUX_PATH = /^[A-Za-z0-9][A-Za-z0-9_./-]*$/;
+
+export function prepareLatexPayload(dto: CompileLatexDto): string {
+  const prepared = prepareLatex(dto.source, dto.mode);
+  const files = dto.files || [];
+  if (!files.length && !dto.enableSyncTex) {
+    return prepared;
+  }
+
+  let totalBytes = 0;
+  const normalizedFiles = files.map((file) => {
+    const cleanPath = (file.path || '').trim().replace(/\\/g, '/');
+    if (
+      !cleanPath ||
+      cleanPath.startsWith('/') ||
+      cleanPath.split('/').includes('..') ||
+      cleanPath === 'main.tex' ||
+      !SAFE_AUX_PATH.test(cleanPath)
+    ) {
+      throw new BadRequestException(`Ruta de archivo auxiliar no permitida: ${file.path}`);
+    }
+    const byteLen =
+      file.encoding === 'base64'
+        ? Math.ceil((file.content.length * 3) / 4)
+        : Buffer.byteLength(file.content, 'utf8');
+    totalBytes += byteLen;
+    if (totalBytes > 12 * 1024 * 1024) {
+      throw new BadRequestException('Los archivos auxiliares superan el límite de 12 MiB.');
+    }
+    return { path: cleanPath, encoding: file.encoding, content: file.content };
+  });
+
+  return JSON.stringify({
+    __weave_bundle: 1,
+    source: prepared,
+    files: normalizedFiles,
+    synctex: Boolean(dto.enableSyncTex),
+  });
+}
+
 @Injectable()
 export class LatexService {
   private readonly activeUsers = new Set<string>();
   constructor(private readonly runner: LatexRunner) {}
   async compile(userId: string, dto: CompileLatexDto): Promise<LatexResult> {
-    const source = prepareLatex(dto.source, dto.mode);
+    const payload = prepareLatexPayload(dto);
     if (this.activeUsers.has(userId) || this.activeUsers.size >= 2) throw new HttpException('El compilador está ocupado. Inténtalo de nuevo en unos segundos.', 429);
     this.activeUsers.add(userId);
-    try { return await this.runner.run(source); }
+    try { return await this.runner.run(payload); }
     finally { this.activeUsers.delete(userId); }
   }
 }

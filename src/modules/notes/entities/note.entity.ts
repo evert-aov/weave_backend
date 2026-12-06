@@ -1,50 +1,53 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
-import { Block, BlockSchema } from './block.entity';
+import { Column, Entity, ForeignKey, Index } from 'typeorm';
+import { TimestampedRecord } from '../../../database/record';
+import { WorkspaceOwner } from '../../../database/workspace-owner';
+import type { Block } from './block.entity';
 
-/**
- * Tipo que representa el documento hidratado de Mongoose para Note.
- */
-export type NoteDocument = HydratedDocument<Note>;
+export type NoteStatus = 'draft' | 'review' | 'final';
 
-/**
- * Entidad principal de un documento / nota en Weave.
- * Almacena el título, metadatos, espacio de trabajo y lista ordenada de bloques.
- */
-@Schema({
-  timestamps: true,
-  collection: 'notes',
-})
-export class Note {
-  _id?: Types.ObjectId;
+@Entity('notes')
+@Index(['userId', 'space', 'updatedAt'])
+@Index(['userId', 'deletedAt', 'updatedAt'])
+@Index(['userId', 'isFavorite'])
+export class Note extends TimestampedRecord {
+  @Column('text')
+  @ForeignKey(() => WorkspaceOwner)
+  userId: string;
 
-  @Prop({ required: true, type: Types.ObjectId, ref: 'User' })
-  userId: Types.ObjectId;
-
-  @Prop({ required: true, default: 'Untitled note' })
+  @Column('text', { default: 'Untitled note' })
   title: string;
 
-  @Prop({ default: '' })
+  @Column('text', { default: '' })
   lead: string;
 
-  @Prop({ default: 'Research' })
+  @Column('text', { default: 'Research' })
   space: string;
 
-  @Prop({ type: String, default: 'block' })
+  @Column('text', { default: 'block' })
   docType: string;
 
-  @Prop({ type: String, default: null })
-  docUrl: string;
+  @Column('text', { nullable: true })
+  docUrl: string | null;
 
-  @Prop({ type: Object, default: null })
-  docData: any;
-
-  @Prop({ type: [String], default: [] })
+  @Column('text', { array: true, default: '{}' })
   tags: string[];
 
-  @Prop({ type: [BlockSchema], default: [] })
-  blocks: Block[];
-}
+  @Column('boolean', { default: false })
+  isFavorite: boolean;
 
-export const NoteSchema = SchemaFactory.createForClass(Note);
-NoteSchema.index({ userId: 1, space: 1, updatedAt: -1 });
+  @Column('text', { default: 'draft' })
+  status: NoteStatus;
+
+  @Column({ type: 'timestamptz', precision: 3, nullable: true })
+  deletedAt: Date | null;
+
+  @Column('text', { default: '', select: false })
+  searchText?: string;
+
+  @Column('text', { nullable: true })
+  contentFile: string | null;
+
+  // Propiedades hidratadas desde el JSON privado para el contrato HTTP.
+  blocks: Block[];
+  docData: any;
+}
