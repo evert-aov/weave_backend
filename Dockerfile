@@ -35,6 +35,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --from=builder /app/dist ./dist
+COPY certs/supabase-ca.crt /app/certs/supabase-ca.crt
 
 RUN mkdir -p /app/uploads/documents && chown -R node:node /app/uploads
 

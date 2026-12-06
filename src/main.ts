@@ -70,11 +70,13 @@ async function bootstrap() {
   }
 
   const port = process.env.PORT || 5001;
-  await app.listen(port, '127.0.0.1');
+  const onRailway = Boolean(process.env.RAILWAY_ENVIRONMENT_ID || process.env.RAILWAY_PUBLIC_DOMAIN);
+  const host = onRailway ? '0.0.0.0' : '127.0.0.1';
+  await app.listen(port, host);
   const publicUrl = process.env.RAILWAY_PUBLIC_DOMAIN
     ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`
     : `http://localhost:${port}`;
-  console.log(`🚀 Weave Backend running at ${publicUrl} (listening on 127.0.0.1:${port})`);
+  console.log(`🚀 Weave Backend running at ${publicUrl} (listening on ${host}:${port})`);
   if (swaggerEnabled) {
     console.log(`📚 Swagger UI available at ${publicUrl}/api/docs`);
   }
