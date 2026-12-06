@@ -23,7 +23,9 @@
     "storage:optimize-sheets": "node scripts/optimize-sheet-storage.cjs",
     "test:storage-migration": "node --test scripts/optimize-sheet-storage.spec.cjs",
     "db:import": "node --env-file-if-exists=.env --env-file-if-exists=.env.local dist/database/import-mongo.js",
-    "db:verify": "node --env-file-if-exists=.env --env-file-if-exists=.env.local dist/database/import-mongo.js --verify"
+    "db:verify": "node --env-file-if-exists=.env --env-file-if-exists=.env.local dist/database/import-mongo.js --verify",
+    "storage:compare-r2": "node --env-file-if-exists=.env --env-file-if-exists=.env.local dist/database/migrate-uploads-to-private-r2.js",
+    "storage:migrate-r2": "node --env-file-if-exists=.env --env-file-if-exists=.env.local dist/database/migrate-uploads-to-private-r2.js --apply"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1161.0",

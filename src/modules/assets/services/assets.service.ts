@@ -3,6 +3,7 @@ import * as crypto from 'crypto';
 import * as path from 'path';
 import * as fs from 'fs';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { privateDocumentBucket } from '../../notes/services/private-document-bucket';
 
 const SAFE_NOTE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
@@ -64,6 +65,7 @@ export class AssetsService {
   private readonly logger = new Logger(AssetsService.name);
   private readonly uploadDir = path.resolve(process.cwd(), 'uploads');
   private readonly s3Client: S3Client | null = null;
+  private readonly privateBucket = privateDocumentBucket();
   private readonly bucketName = process.env.R2_BUCKET_NAME || '';
   private readonly publicUrl = (process.env.R2_PUBLIC_URL || '').replace(/\/+$/, '');
 
@@ -108,6 +110,7 @@ export class AssetsService {
     localDir: string;
     localPath: string;
     r2Key: string;
+    privateKey: string;
     relativeUrl: string;
   } {
     const safeNoteId = this.resolveSafeNoteId(noteId);
@@ -117,6 +120,7 @@ export class AssetsService {
         localDir,
         localPath: path.join(localDir, filename),
         r2Key: `uploads/documents/${safeNoteId}/assets/${filename}`,
+        privateKey: `${safeNoteId}/assets/${filename}`,
         relativeUrl: `/uploads/documents/${safeNoteId}/assets/${filename}`,
       };
     }
@@ -124,8 +128,20 @@ export class AssetsService {
       localDir: this.uploadDir,
       localPath: path.resolve(this.uploadDir, filename),
       r2Key: `uploads/${filename}`,
+      privateKey: `_shared/assets/${filename}`,
       relativeUrl: `/uploads/${filename}`,
     };
+  }
+
+  private resolveBackendPublicBase(reqBaseUrl: string): string {
+    if (reqBaseUrl) return reqBaseUrl.replace(/\/+$/, '');
+    if (process.env.BACKEND_PUBLIC_URL) {
+      return process.env.BACKEND_PUBLIC_URL.replace(/\/+$/, '');
+    }
+    if (process.env.RAILWAY_PUBLIC_DOMAIN) {
+      return `https://${process.env.RAILWAY_PUBLIC_DOMAIN.replace(/\/+$/, '')}`;
+    }
+    return '';
   }
 
   /**
@@ -147,6 +163,24 @@ export class AssetsService {
     }
 
     const target = this.buildAssetTarget(file.filename, noteId);
+
+    if (this.privateBucket) {
+      await this.privateBucket.write(
+        target.privateKey,
+        buffer,
+        file.mimetype || 'application/octet-stream',
+      );
+      await fs.promises.unlink(file.path).catch(() => {});
+      const base = this.resolveBackendPublicBase(reqBaseUrl);
+      return {
+        url: base ? `${base}${target.relativeUrl}` : target.relativeUrl,
+        filename: file.filename,
+        originalName: file.originalname,
+        mimeType: file.mimetype,
+        size: buffer.length,
+      };
+    }
+
     if (target.localPath !== path.resolve(file.path)) {
       await fs.promises.mkdir(target.localDir, { recursive: true });
       await fs.promises.rename(file.path, target.localPath);
@@ -240,6 +274,17 @@ export class AssetsService {
     const hash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 16);
     const filename = `img-${hash}${ext}`;
     const target = this.buildAssetTarget(filename, noteId);
+
+    if (this.privateBucket) {
+      await this.privateBucket.write(target.privateKey, buffer, mimeType);
+      const base = this.resolveBackendPublicBase(reqBaseUrl);
+      return {
+        url: base ? `${base}${target.relativeUrl}` : target.relativeUrl,
+        filename,
+        mimeType,
+        size: buffer.length,
+      };
+    }
 
     try {
       await fs.promises.mkdir(target.localDir, { recursive: true });

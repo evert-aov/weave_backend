@@ -2,6 +2,7 @@ import { Controller, Get, Param, Res, HttpStatus, Logger } from '@nestjs/common'
 import type { Response } from 'express';
 import * as path from 'node:path';
 import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
+import { privateDocumentBucket } from '../../notes/services/private-document-bucket';
 
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 const PUBLIC_ASSET_EXT = /\.(?:jpe?g|png|webp|gif|bmp|svg|pdf|docx?|xlsx?|ppt)$/i;
@@ -19,6 +20,7 @@ export class UploadsFallbackController {
   private readonly uploadsDir = path.resolve(process.cwd(), 'uploads');
   private readonly bucketName = process.env.R2_BUCKET_NAME || '';
   private readonly s3Client: S3Client | null = null;
+  private readonly privateBucket = privateDocumentBucket();
 
   constructor() {
     if (
@@ -40,7 +42,14 @@ export class UploadsFallbackController {
 
   @Get(':filename')
   handleUploadFallback(@Param('filename') filename: string, @Res() res: Response): void {
-    this.serveSafeAsset(this.uploadsDir, filename, `uploads/${filename}`, `uploads/${encodeURIComponent(filename)}`, res);
+    this.serveSafeAsset(
+      this.uploadsDir,
+      filename,
+      `_shared/assets/${filename}`,
+      `uploads/${filename}`,
+      `uploads/${encodeURIComponent(filename)}`,
+      res,
+    );
   }
 
   @Get('documents/:noteId/assets/:filename')
@@ -54,9 +63,10 @@ export class UploadsFallbackController {
       return;
     }
     const rootDir = path.join(this.uploadsDir, 'documents', noteId, 'assets');
+    const privateKey = `${noteId}/assets/${filename}`;
     const r2Key = `uploads/documents/${noteId}/assets/${filename}`;
     const r2EncodedPath = `uploads/documents/${encodeURIComponent(noteId)}/assets/${encodeURIComponent(filename)}`;
-    this.serveSafeAsset(rootDir, filename, r2Key, r2EncodedPath, res);
+    this.serveSafeAsset(rootDir, filename, privateKey, r2Key, r2EncodedPath, res);
   }
 
   @Get('documents/:filename')
@@ -67,6 +77,7 @@ export class UploadsFallbackController {
   private serveSafeAsset(
     rootDir: string,
     filename: string,
+    privateKey: string,
     r2Key: string,
     r2EncodedPath: string,
     res: Response,
@@ -89,6 +100,24 @@ export class UploadsFallbackController {
     }
 
     const handleMissing = async () => {
+      if (this.privateBucket) {
+        try {
+          const bytes = await this.privateBucket.read(privateKey, [r2Key]);
+          if (bytes) {
+            res.type(path.extname(filename));
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            res.status(HttpStatus.OK).send(bytes);
+            return;
+          }
+          res.status(HttpStatus.NOT_FOUND).send('Asset not found');
+          return;
+        } catch (err) {
+          this.logger.warn(`Error streaming private asset ${privateKey} from R2:`, err);
+          res.status(HttpStatus.INTERNAL_SERVER_ERROR).send('Failed to load asset');
+          return;
+        }
+      }
+
       if (this.s3Client && this.bucketName) {
         try {
           const response = await this.s3Client.send(
@@ -117,6 +146,11 @@ export class UploadsFallbackController {
         res.status(HttpStatus.NOT_FOUND).send('Asset not found');
       }
     };
+
+    if (this.privateBucket) {
+      void handleMissing();
+      return;
+    }
 
     res.sendFile(
       filename,

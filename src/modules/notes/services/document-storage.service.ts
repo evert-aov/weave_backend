@@ -219,21 +219,32 @@ export class DocumentStorageService implements IDocumentStorageService {
 
       const r2Key = `uploads/documents/${noteId}/assets/${filename}`;
       const relativeUrl = `/uploads/documents/${noteId}/assets/${filename}`;
+
+      if (this.privateBucket) {
+        await this.privateBucket.write(`${noteId}/assets/${filename}`, buffer, mime);
+        const backendBase = process.env.BACKEND_PUBLIC_URL
+          ? process.env.BACKEND_PUBLIC_URL.replace(/\/+$/, '')
+          : process.env.RAILWAY_PUBLIC_DOMAIN
+          ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN.replace(/\/+$/, '')}`
+          : '';
+        const privateFinalUrl = backendBase ? `${backendBase}${relativeUrl}` : relativeUrl;
+        uploadedCache.set(filename, privateFinalUrl);
+        return privateFinalUrl;
+      }
+
       const finalUrl = this.publicUrl ? `${this.publicUrl}/${r2Key}` : relativeUrl;
 
-      if (!this.privateBucket) {
-        if (!dirEnsured) {
-          this.ensureDirectoryExists(assetsDir);
-          dirEnsured = true;
+      if (!dirEnsured) {
+        this.ensureDirectoryExists(assetsDir);
+        dirEnsured = true;
+      }
+      const localPath = path.join(assetsDir, filename);
+      try {
+        if (!fs.existsSync(localPath)) {
+          await fs.promises.writeFile(localPath, buffer);
         }
-        const localPath = path.join(assetsDir, filename);
-        try {
-          if (!fs.existsSync(localPath)) {
-            await fs.promises.writeFile(localPath, buffer);
-          }
-        } catch (err) {
-          this.logger.warn(`No se pudo guardar localmente el activo ${filename} de ${noteId}: ${err}`);
-        }
+      } catch (err) {
+        this.logger.warn(`No se pudo guardar localmente el activo ${filename} de ${noteId}: ${err}`);
       }
 
       if (this.s3Client && this.bucketName) {
@@ -248,7 +259,6 @@ export class DocumentStorageService implements IDocumentStorageService {
             }),
           );
         } catch (err) {
-          if (this.privateBucket) throw err;
           this.logger.error(`Error subiendo activo ${r2Key} a R2:`, err);
         }
       }

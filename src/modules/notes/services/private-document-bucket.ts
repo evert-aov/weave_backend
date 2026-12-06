@@ -69,6 +69,30 @@ class PrivateDocumentBucket {
     );
   }
 
+  get keyPrefix(): string {
+    return this.prefix;
+  }
+
+  async list(subPrefix = ''): Promise<string[]> {
+    const Prefix = this.prefix + subPrefix;
+    const keys: string[] = [];
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(
+        new ListObjectsV2Command({
+          Bucket: this.bucket,
+          Prefix,
+          ContinuationToken: token,
+        }),
+      );
+      for (const obj of page.Contents || []) {
+        if (obj.Key) keys.push(obj.Key.slice(this.prefix.length));
+      }
+      token = page.NextContinuationToken;
+    } while (token);
+    return keys;
+  }
+
   async removeDirectory(directory: string) {
     const Prefix = this.prefix + directory + '/';
     let token: string | undefined;
