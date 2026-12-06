@@ -17,8 +17,8 @@ y un puente HTTP interno hacia FastAPI para generación de IA.
 | [06 — Puente IA](06-PUENTE-DE-IA.md) | Contrato público, FastAPI y diagnóstico. |
 | [07 — Rendimiento y operación](07-RENDIMIENTO-PRUEBAS-Y-OPERACION.md) | Pruebas, consultas y despliegue. |
 | [08 — Directorios y flujos](08-MAPA-DE-DIRECTORIOS-Y-FLUJOS.md) | Responsabilidades y extensión. |
-
 | [09 — LaTeX](09-LATEX.md) | Fuentes en archivos JSON, compilación aislada, paquetes, límites y operación. |
+| [10 — Funcionalidades Fases 1 a 4](10-FUNCIONALIDADES-FASES-1-A-4.md) | Búsqueda full-text, versiones, papelera, backlinks, RAG, bibliografía, colaboración y LaTeX multi-archivo. |
 
 ## Inicio rápido
 
