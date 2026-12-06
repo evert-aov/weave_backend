@@ -1,3 +1,4 @@
+import { privateDocumentBucket } from './private-document-bucket';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
@@ -47,8 +48,13 @@ export async function writeVersionSnapshot(
   const snapshotFile = `ver-${randomUUID()}.json`;
   const target = snapshotPath(noteId, snapshotFile);
   const serialized = JSON.stringify(payload);
-  await fs.mkdir(path.dirname(target), { recursive: true });
-  await writeDocumentAtomically(target, serialized);
+  const bucket = privateDocumentBucket();
+  if (bucket) {
+    await bucket.write(`_versions/${noteId}/${snapshotFile}`, Buffer.from(serialized));
+  } else {
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await writeDocumentAtomically(target, serialized);
+  }
   return { snapshotFile, sizeBytes: Buffer.byteLength(serialized, 'utf8') };
 }
 
@@ -56,7 +62,14 @@ export async function readVersionSnapshot(
   noteId: string,
   snapshotFile: string,
 ): Promise<NoteVersionSnapshotPayload> {
-  const raw = await fs.readFile(snapshotPath(noteId, snapshotFile), 'utf8');
+  const target = snapshotPath(noteId, snapshotFile);
+  const bucket = privateDocumentBucket();
+  if (bucket) {
+    const bytes = await bucket.read(`_versions/${noteId}/${snapshotFile}`);
+    if (!bytes) throw new Error(`Falta la versión solicitada de ${noteId} en R2`);
+    return JSON.parse(bytes.toString('utf8'));
+  }
+  const raw = await fs.readFile(target, 'utf8');
   return JSON.parse(raw) as NoteVersionSnapshotPayload;
 }
 
@@ -64,10 +77,15 @@ export async function unlinkVersionSnapshot(
   noteId: string,
   snapshotFile: string,
 ): Promise<void> {
-  await fs.rm(snapshotPath(noteId, snapshotFile), { force: true });
+  const target = snapshotPath(noteId, snapshotFile);
+  const bucket = privateDocumentBucket();
+  if (bucket) return bucket.remove(`_versions/${noteId}/${snapshotFile}`);
+  await fs.rm(target, { force: true });
 }
 
 export async function unlinkAllVersionSnapshots(noteId: string): Promise<void> {
   if (!SAFE_NOTE_ID_RE.test(noteId)) return;
+  const bucket = privateDocumentBucket();
+  if (bucket) return bucket.removeDirectory(`_versions/${noteId}`);
   await fs.rm(versionsDir(noteId), { recursive: true, force: true });
 }

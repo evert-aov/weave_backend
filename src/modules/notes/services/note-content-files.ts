@@ -1,3 +1,4 @@
+import { privateDocumentBucket } from './private-document-bucket';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
@@ -30,6 +31,11 @@ export async function writeNoteContent(
 ) {
   const file = `${type === 'latex' ? 'latex' : 'block'}-${randomUUID()}.json`;
   const target = contentPath(id, file);
+  const bucket = privateDocumentBucket();
+  if (bucket) {
+    await bucket.write(`${id}/${file}`, Buffer.from(JSON.stringify(content)));
+    return file;
+  }
   await fs.mkdir(path.dirname(target), { recursive: true });
   await writeDocumentAtomically(target, JSON.stringify(content));
   return file;
@@ -39,11 +45,21 @@ export async function readNoteContent(
   id: string,
   file: string,
 ): Promise<NoteContent> {
-  return JSON.parse(await fs.readFile(contentPath(id, file), 'utf8'));
+  const target = contentPath(id, file);
+  const bucket = privateDocumentBucket();
+  if (bucket) {
+    const bytes = await bucket.read(`${id}/${file}`);
+    if (!bytes) throw new Error(`Falta el contenido de la nota ${id} en R2`);
+    return JSON.parse(bytes.toString('utf8'));
+  }
+  return JSON.parse(await fs.readFile(target, 'utf8'));
 }
 
 export async function unlinkNoteContent(id: string, file: string) {
-  await fs.rm(contentPath(id, file), { force: true });
+  const target = contentPath(id, file);
+  const bucket = privateDocumentBucket();
+  if (bucket) return bucket.remove(`${id}/${file}`);
+  await fs.rm(target, { force: true });
 }
 
 export function needsContentFile(type: string, content: NoteContent) {

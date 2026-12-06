@@ -1,3 +1,4 @@
+import { privateDocumentBucket } from './private-document-bucket';
 import { encodeSheetDocument, decodeSheetDocument } from './sheet-storage-codec';
 import { documentsDirectory } from './note-content-files';
 import { writeDocumentAtomically } from './atomic-document-file';
@@ -87,12 +88,13 @@ export class DocumentStorageService implements IDocumentStorageService {
   private readonly logger = new Logger(DocumentStorageService.name);
   private readonly documentsDir = documentsDirectory();
   private readonly s3Client: S3Client | null = null;
+  private readonly privateBucket = privateDocumentBucket();
   private readonly pendingWrites = new Map<string, Promise<string>>();
   private readonly bucketName = process.env.R2_BUCKET_NAME || '';
   private readonly publicUrl = (process.env.R2_PUBLIC_URL || '').replace(/\/+$/, '');
 
   constructor() {
-    this.ensureDirectoryExists(this.documentsDir);
+    if (!this.privateBucket) this.ensureDirectoryExists(this.documentsDir);
 
     if (
       process.env.R2_ENDPOINT &&
@@ -219,17 +221,19 @@ export class DocumentStorageService implements IDocumentStorageService {
       const relativeUrl = `/uploads/documents/${noteId}/assets/${filename}`;
       const finalUrl = this.publicUrl ? `${this.publicUrl}/${r2Key}` : relativeUrl;
 
-      if (!dirEnsured) {
-        this.ensureDirectoryExists(assetsDir);
-        dirEnsured = true;
-      }
-      const localPath = path.join(assetsDir, filename);
-      try {
-        if (!fs.existsSync(localPath)) {
-          await fs.promises.writeFile(localPath, buffer);
+      if (!this.privateBucket) {
+        if (!dirEnsured) {
+          this.ensureDirectoryExists(assetsDir);
+          dirEnsured = true;
         }
-      } catch (err) {
-        this.logger.warn(`No se pudo guardar localmente el activo ${filename} de ${noteId}: ${err}`);
+        const localPath = path.join(assetsDir, filename);
+        try {
+          if (!fs.existsSync(localPath)) {
+            await fs.promises.writeFile(localPath, buffer);
+          }
+        } catch (err) {
+          this.logger.warn(`No se pudo guardar localmente el activo ${filename} de ${noteId}: ${err}`);
+        }
       }
 
       if (this.s3Client && this.bucketName) {
@@ -244,6 +248,7 @@ export class DocumentStorageService implements IDocumentStorageService {
             }),
           );
         } catch (err) {
+          if (this.privateBucket) throw err;
           this.logger.error(`Error subiendo activo ${r2Key} a R2:`, err);
         }
       }
@@ -309,6 +314,10 @@ export class DocumentStorageService implements IDocumentStorageService {
       ? await encodeSheetDocument(parsed)
       : Buffer.from(JSON.stringify(parsed, null, 2));
     const relativeUrl = this.getDocFileUrl(noteId, docType);
+    if (this.privateBucket) {
+      await this.privateBucket.write(`${noteId}/${docType}.json`, jsonContent);
+      return relativeUrl;
+    }
     let r2Saved = false;
     if (this.s3Client && this.bucketName) {
       try {
@@ -341,6 +350,12 @@ export class DocumentStorageService implements IDocumentStorageService {
     this.assertSafeId(noteId);
     this.assertSafeDocType(docType);
     const decode = (raw: string) => docType === 'sheet' ? decodeSheetDocument(raw) : Promise.resolve(JSON.parse(raw));
+    if (this.privateBucket) {
+      const bytes = await this.privateBucket.read(`${noteId}/${docType}.json`, [
+        this.getDocR2Key(noteId, docType), this.getLegacyDocR2Key(noteId, docType),
+      ]);
+      return bytes ? decode(bytes.toString('utf8')) : null;
+    }
     const newPath = this.getDocFilePath(noteId, docType);
     const legacyPath = this.getLegacyDocFilePath(noteId, docType);
     let failure: unknown;
@@ -394,6 +409,11 @@ export class DocumentStorageService implements IDocumentStorageService {
 
     const buffer = Buffer.from(base64, 'base64');
     const relativeUrl = this.getPptxFileUrl(noteId);
+    if (this.privateBucket) {
+      await this.privateBucket.write(`${noteId}/presentation.pptx`, buffer,
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+      return relativeUrl;
+    }
     let r2Saved = false;
 
     if (this.s3Client && this.bucketName) {
@@ -430,6 +450,12 @@ export class DocumentStorageService implements IDocumentStorageService {
    */
   async readPptxBase64(noteId: string): Promise<string | null> {
     this.assertSafeId(noteId);
+    if (this.privateBucket) {
+      const bytes = await this.privateBucket.read(`${noteId}/presentation.pptx`, [
+        this.getPptxR2Key(noteId), this.getLegacyPptxR2Key(noteId),
+      ]);
+      return bytes?.toString('base64') ?? null;
+    }
     const newPath = this.getPptxFilePath(noteId);
     const legacyPath = this.getLegacyPptxFilePath(noteId);
 
@@ -477,16 +503,19 @@ export class DocumentStorageService implements IDocumentStorageService {
    */
   async deleteDocument(noteId: string, docType?: string): Promise<void> {
     this.assertSafeId(noteId);
-    // 1. Limpieza local: carpeta completa del documento + archivos legados
-    try {
-      await fs.promises.rm(this.getDocDir(noteId), { recursive: true, force: true });
-      const types = docType && ALLOWED_DOC_TYPES.has(docType) ? [docType] : ['sheet', 'doc', 'canvas', 'slide'];
-      for (const t of types) {
-        await this.safeUnlink(this.getLegacyDocFilePath(noteId, t));
+    if (this.privateBucket) {
+      await this.privateBucket.removeDirectory(noteId);
+    } else {
+      try {
+        await fs.promises.rm(this.getDocDir(noteId), { recursive: true, force: true });
+        const types = docType && ALLOWED_DOC_TYPES.has(docType) ? [docType] : ['sheet', 'doc', 'canvas', 'slide'];
+        for (const t of types) {
+          await this.safeUnlink(this.getLegacyDocFilePath(noteId, t));
+        }
+        await this.safeUnlink(this.getLegacyPptxFilePath(noteId));
+      } catch (err) {
+        this.logger.error(`Error deleting physical files for note ${noteId}:`, err);
       }
-      await this.safeUnlink(this.getLegacyPptxFilePath(noteId));
-    } catch (err) {
-      this.logger.error(`Error deleting physical files for note ${noteId}:`, err);
     }
 
     // 2. Limpieza en Cloudflare R2: todo el prefijo `uploads/documents/{noteId}/` + claves legadas
