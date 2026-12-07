@@ -1,5 +1,5 @@
 import { privateDocumentBucket } from './private-document-bucket';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import { writeDocumentAtomically } from './atomic-document-file';
@@ -17,6 +17,36 @@ export interface NoteVersionSnapshotPayload {
   status: NoteStatus;
   blocks: Block[];
   docData: unknown;
+}
+
+function canonicalizeValue(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => canonicalizeValue(item));
+  }
+  const record = value as Record<string, unknown>;
+  const sorted: Record<string, unknown> = {};
+  for (const key of Object.keys(record).sort()) {
+    const val = record[key];
+    if (val !== undefined) {
+      sorted[key] = canonicalizeValue(val);
+    }
+  }
+  return sorted;
+}
+
+export function computeSnapshotHash(payload: NoteVersionSnapshotPayload): string {
+  const canonical = JSON.stringify(canonicalizeValue(payload));
+  return createHash('sha256').update(canonical, 'utf8').digest('hex');
+}
+
+export function areSnapshotsIdentical(
+  a: NoteVersionSnapshotPayload,
+  b: NoteVersionSnapshotPayload,
+): boolean {
+  return computeSnapshotHash(a) === computeSnapshotHash(b);
 }
 
 const SAFE_NOTE_ID_RE = /^[a-f\d]{24}$/i;

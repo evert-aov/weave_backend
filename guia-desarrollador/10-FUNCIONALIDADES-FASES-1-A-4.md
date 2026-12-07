@@ -34,6 +34,8 @@ Todas las entidades están registradas en `src/database/options.ts` (`postgresOp
   - Almacena snapshots en JSON bajo `documentsDirectory()/_versions/{noteId}/`.
   - `GET /api/notes/:id/versions`, `POST /api/notes/:id/versions`, `GET /api/notes/:id/versions/:versionId`, `POST /api/notes/:id/versions/:versionId/restore`.
   - Incluye throttling de 5 minutos para snapshots automáticos, poda automática al superar 30 versiones automáticas y respaldo de seguridad previo al restaurar.
+  - **Deduplicación canónica SHA-256** (`computeSnapshotHash` / `areSnapshotsIdentical` en `note-version-files.ts`): antes de crear una versión automática o manual se normaliza recursivamente el contenido (`title`, `lead`, `space`, `docType`, `tags`, `blocks`, `docData`) y si coincide con la última versión registrada, se omite el guardado redundante devolviendo `unchanged: true` (forzándose únicamente en restauraciones con `force: true`).
+  - `note-text-extractor.ts`: además de `content.html`, indexa como respaldo `content.docData.pages` / `modelSections` en bloques de texto híbridos (`block.type === 'text'`).
 - **Respaldo del espacio de trabajo**:
   - `GET /api/notes/backup/export` y `POST /api/notes/backup/import` exportan e importan carpetas y notas completas en JSON.
 

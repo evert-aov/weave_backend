@@ -7,6 +7,7 @@ import { NotesRepository } from '../repositories/notes.repository';
 import { SpecializedDocumentsService } from './specialized-documents.service';
 import { extractSearchableText } from './note-text-extractor';
 import {
+  areSnapshotsIdentical,
   readVersionSnapshot,
   unlinkAllVersionSnapshots,
   unlinkVersionSnapshot,
@@ -41,8 +42,8 @@ export class NoteVersionsService {
   async createSnapshot(
     noteId: string,
     userId: string,
-    options: { label?: string; source?: NoteVersionSource } = {},
-  ) {
+    options: { label?: string; source?: NoteVersionSource; force?: boolean } = {},
+  ): Promise<NoteVersion & { unchanged?: boolean }> {
     const rawNote = await this.notesRepository.findByIdAndUser(noteId, userId);
     if (!rawNote) throw new NotFoundException('Note not found');
     const note = await this.specializedDocsService.hydrateDocument({ ...rawNote });
@@ -58,6 +59,23 @@ export class NoteVersionsService {
       blocks: Array.isArray(note.blocks) ? note.blocks : [],
       docData: note.docData ?? null,
     };
+
+    if (!options.force) {
+      const latest = await this.versionsRepo.findOne({
+        where: { noteId, userId },
+        order: { createdAt: 'DESC' },
+      });
+      if (latest) {
+        try {
+          const latestPayload = await readVersionSnapshot(noteId, latest.snapshotFile);
+          if (areSnapshotsIdentical(latestPayload, payload)) {
+            return Object.assign(latest, { unchanged: true });
+          }
+        } catch {
+          // Si el archivo del snapshot anterior no está disponible, se genera uno nuevo.
+        }
+      }
+    }
 
     const { snapshotFile, sizeBytes } = await writeVersionSnapshot(noteId, payload);
     const plainText = extractSearchableText(payload);
@@ -129,6 +147,7 @@ export class NoteVersionsService {
     await this.createSnapshot(noteId, userId, {
       source: 'restore',
       label: `Previo a restaurar (${version.label || version.createdAt.toISOString()})`,
+      force: true,
     });
 
     const docType = snapshot.docType || 'block';

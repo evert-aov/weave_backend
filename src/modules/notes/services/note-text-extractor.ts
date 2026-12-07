@@ -75,7 +75,11 @@ function extractBlocksText(blocks: Block[] | undefined, chunks: string[], ref: {
     const content = block?.content ?? {};
     switch (block?.type) {
       case 'text':
-        if (typeof content['html'] === 'string') appendText(chunks, ref, stripHtml(content['html']));
+        if (typeof content['html'] === 'string' && content['html'].trim()) {
+          appendText(chunks, ref, stripHtml(content['html']));
+        } else if (content['docData'] && typeof content['docData'] === 'object') {
+          extractDocDataText('doc', content['docData'], chunks, ref);
+        }
         break;
       case 'code':
         appendText(chunks, ref, content['language']);

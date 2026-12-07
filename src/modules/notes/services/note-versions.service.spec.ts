@@ -133,13 +133,75 @@ describe('NoteVersionsService', () => {
     await service.maybeCreateAutoSnapshot(noteId, userId);
     expect(storedVersions).toHaveLength(1);
 
-    // Backdate latest and generate 31 auto snapshots -> pruned to 30
+    // Backdate latest and generate 31 distinct auto snapshots -> pruned to 30
     for (let i = 0; i < 31; i++) {
       storedVersions[0].createdAt = new Date(Date.now() - 10 * 60 * 1000);
+      (notesRepository.findByIdAndUser as jest.Mock).mockResolvedValueOnce({
+        _id: noteId,
+        userId,
+        title: 'Documento Base',
+        lead: 'Resumen',
+        space: 'Research',
+        docType: 'block',
+        tags: ['v1'],
+        isFavorite: false,
+        status: 'draft',
+        blocks: [
+          { id: 'b1', type: 'text', order: 0, content: { html: `<p>Contenido cambio ${i}</p>` } },
+        ],
+        docData: null,
+      });
       await service.maybeCreateAutoSnapshot(noteId, userId);
     }
     const autoCount = storedVersions.filter((v) => v.source === 'auto').length;
     expect(autoCount).toBe(30);
+  });
+
+  it('skips creating a new version when document content is identical to latest snapshot', async () => {
+    const first = await service.createSnapshot(noteId, userId, {
+      label: 'Inicial',
+      source: 'manual',
+    });
+    expect(storedVersions).toHaveLength(1);
+    expect(first.unchanged).toBeUndefined();
+
+    // Even after 10 minutes, identical content (e.g., added space & removed, or Ctrl+Z) must NOT create a new version
+    storedVersions[0].createdAt = new Date(Date.now() - 10 * 60 * 1000);
+    await service.maybeCreateAutoSnapshot(noteId, userId);
+    expect(storedVersions).toHaveLength(1);
+
+    // Manual snapshot with identical content returns latest with unchanged: true
+    const duplicate = await service.createSnapshot(noteId, userId, {
+      label: 'Duplicado',
+      source: 'manual',
+    });
+    expect(duplicate._id).toBe(first._id);
+    expect(duplicate.unchanged).toBe(true);
+    expect(storedVersions).toHaveLength(1);
+
+    // Once real content changes, a new version IS created
+    (notesRepository.findByIdAndUser as jest.Mock).mockResolvedValueOnce({
+      _id: noteId,
+      userId,
+      title: 'Documento Base',
+      lead: 'Resumen',
+      space: 'Research',
+      docType: 'block',
+      tags: ['v1'],
+      isFavorite: false,
+      status: 'draft',
+      blocks: [
+        { id: 'b1', type: 'text', order: 0, content: { html: '<p>Contenido v2 real</p>' } },
+      ],
+      docData: null,
+    });
+    const second = await service.createSnapshot(noteId, userId, {
+      label: 'Cambio real',
+      source: 'manual',
+    });
+    expect(second._id).not.toBe(first._id);
+    expect(second.unchanged).toBeUndefined();
+    expect(storedVersions).toHaveLength(2);
   });
 
   it('throws NotFoundException when note or version does not belong to user', async () => {
