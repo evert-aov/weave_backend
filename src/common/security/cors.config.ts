@@ -3,6 +3,9 @@ import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-option
 export const DEFAULT_DEV_ORIGINS = [
   'http://localhost:5000',
   'http://127.0.0.1:5000',
+  'tauri://localhost',
+  'http://tauri.localhost',
+  'https://tauri.localhost',
 ] as const;
 
 export interface CorsPolicyConfig {
@@ -36,11 +39,11 @@ export function parseAllowedOrigins(
 
     try {
       const parsed = new URL(normalized);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:' && parsed.protocol !== 'tauri:') {
         warn(`[Security] Se ignoró origen CORS con esquema no soportado: ${normalized}`);
         continue;
       }
-      origins.push(parsed.origin);
+      origins.push(parsed.origin === 'null' ? normalized : parsed.origin);
     } catch {
       warn(`[Security] Se ignoró origen CORS malformado: ${normalized}`);
     }
