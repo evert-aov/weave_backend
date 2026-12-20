@@ -92,6 +92,12 @@ export class AuthSessionsService {
     }));
   }
 
+  async countActive(): Promise<number> {
+    return this.sessions.countBy({
+      expiresAt: MoreThan(new Date()),
+    });
+  }
+
   private issue({ sid, sub, exp }: RefreshClaims): IssuedSession {
     const refreshToken = this.jwt.sign(
       { sid, sub, exp },

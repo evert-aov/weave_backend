@@ -23,6 +23,26 @@ export class UsersRepository {
     return this.users.findOneBy({ _id: id });
   }
 
+  findAllSummary() {
+    return this.users.find({
+      order: { createdAt: 'DESC' },
+      select: {
+        _id: true,
+        name: true,
+        email: true,
+        role: true,
+        avatar: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+  }
+
+  async updateRole(id: string, role: 'user' | 'admin') {
+    await this.users.update({ _id: id }, { role });
+    return this.findById(id);
+  }
+
   async create(data: Pick<User, 'name' | 'email' | 'password' | 'avatar'>) {
     const user = this.users.create({
       ...data,

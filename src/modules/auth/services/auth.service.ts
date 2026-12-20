@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -91,7 +92,65 @@ export class AuthService {
       id: user._id.toString(),
       name: user.name,
       email: user.email,
+      role: user.role || 'user',
       avatar: user.avatar,
+    };
+  }
+
+  async listUsers() {
+    const users = await this.usersRepository.findAllSummary();
+    return users.map((u) => ({
+      id: u._id.toString(),
+      name: u.name,
+      email: u.email,
+      role: u.role || 'user',
+      avatar: u.avatar,
+      createdAt: u.createdAt,
+      updatedAt: u.updatedAt,
+    }));
+  }
+
+  async getAdminDashboard() {
+    const [users, activeSessions] = await Promise.all([
+      this.listUsers(),
+      this.sessions.countActive(),
+    ]);
+    const adminCount = users.filter((u) => u.role === 'admin').length;
+    return {
+      stats: {
+        totalUsers: users.length,
+        adminCount,
+        standardUsers: users.length - adminCount,
+        activeSessions,
+      },
+      users,
+    };
+  }
+
+  async updateUserRole(
+    targetUserId: string,
+    role: 'user' | 'admin',
+    actingUserId: string,
+  ) {
+    if (targetUserId === actingUserId && role !== 'admin') {
+      throw new BadRequestException('Cannot remove your own admin role');
+    }
+    const existing = await this.usersRepository.findById(targetUserId);
+    if (!existing) {
+      throw new NotFoundException('User not found');
+    }
+    const updated = await this.usersRepository.updateRole(targetUserId, role);
+    if (!updated) {
+      throw new NotFoundException('User not found');
+    }
+    return {
+      id: updated._id.toString(),
+      name: updated.name,
+      email: updated.email,
+      role: updated.role || 'user',
+      avatar: updated.avatar,
+      createdAt: updated.createdAt,
+      updatedAt: updated.updatedAt,
     };
   }
 

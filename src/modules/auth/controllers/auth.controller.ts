@@ -5,6 +5,8 @@ import {
   Header,
   Headers,
   HttpCode,
+  Param,
+  Patch,
   Post,
   Res,
   UseGuards,
@@ -16,7 +18,9 @@ import { AuthService } from '../services/auth.service';
 import { RegisterDto } from '../dto/register.dto';
 import { LoginDto } from '../dto/login.dto';
 import { AuthResponseDto } from '../dto/auth-response.dto';
+import { UpdateUserRoleDto } from '../dto/update-user-role.dto';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
+import { Roles, RolesGuard } from '../../../common/guards/roles.guard';
 import { SessionRequestGuard } from '../../../common/guards/session-request.guard';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 
@@ -103,6 +107,37 @@ export class AuthController {
   @Get('me')
   getProfile(@CurrentUser('id') userId: string) {
     return this.authService.getProfile(userId);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  @Header('Cache-Control', 'no-store')
+  @Get('admin/dashboard')
+  getAdminDashboard() {
+    return this.authService.getAdminDashboard();
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  @Header('Cache-Control', 'no-store')
+  @Get('admin/users')
+  listUsers() {
+    return this.authService.listUsers();
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  @Header('Cache-Control', 'no-store')
+  @Patch('admin/users/:id/role')
+  updateUserRole(
+    @Param('id') targetUserId: string,
+    @Body() dto: UpdateUserRoleDto,
+    @CurrentUser('id') actingUserId: string,
+  ) {
+    return this.authService.updateUserRole(targetUserId, dto.role, actingUserId);
   }
 
   private sendSession(
